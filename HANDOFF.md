@@ -42,3 +42,6 @@
 
 ## w126 (12/1)
 - 新規・解約の取り込みでCSV（Shift_JIS）を読む（knRead: decodeBuf）。knDが和暦 R8/11/4・H を西暦に
+
+## w127 (12/1)
+- 新規・解約取り込み：顧客コードの頭の0違い（0000001291 と 1291）を同じ人に（cOfがcodeN比較、knGetもcodeN、kOfはu.codeで保存）
