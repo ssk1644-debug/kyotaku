@@ -15,3 +15,6 @@
 ## w119 (11/30)
 - 利用者マップ「⛶ 大きく」(S.lmFull, position:fixed全画面、Escで戻る、自動高さ合わせはfull時スキップ)。PCの一覧も画面下まで
 - レンタル台帳の担当を選択式 stSelect/stActive（role!=jimu・active!=無、ST_GONE=["高本"]は出さない。既存値は「（前の担当）」で残す）
+
+## w120 (11/30)
+- 利用者の担当を変える：ピンのポップアップに「👥 担当を変える」(lmStGo→詳細の✏直す、le-st)。事務・社長のみ(lmCanSt)。選択肢に今いる営業(stActive)、ST_GONEは出さない。保存はst+stFix
