@@ -768,7 +768,9 @@ const LM_NEAR=50,INSP_DAYS=182;
 const codeN=c=>String(c||"").replace(/\D/g,"").replace(/^0+/,"");
 const lmCal=j=>j.k==="2"||j.k==="3",lmDoc=j=>j.k==="3"||j.k==="4",lmNoCal=j=>/[ｶカ][ﾚレ][ﾝン][ﾀダ][ﾞ]?[ｰー]不要/.test(String(j.n||"")+String(j.c||""));
 let LMC={n:-1,m:{}};
-function lmClient(code){if(LMC.n!==DB.clients.length){LMC={n:DB.clients.length,m:{}};DB.clients.forEach(u=>{const k=codeN(u.code);if(k)LMC.m[k]=u})}return LMC.m[codeN(code)]||null}
+/* 11/30 社長：アプリで追加した人（顧客コードなし）も地図に出す。id から作った仮の番号（8で始まる12桁）で地図とつなぐ */
+const pcode=u=>{let h=0;const s=String(u.id||"");for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return "8"+String(h).padStart(11,"0").slice(-11)};
+function lmClient(code){if(LMC.n!==DB.clients.length){LMC={n:DB.clients.length,m:{}};DB.clients.forEach(u=>{const k=codeN(u.code)||(u.code?"":pcode(u));if(k)LMC.m[k]=u})}return LMC.m[codeN(code)]||null}
 /* 11/19 社長：その日の動き（カレンダー渡した・チェックイン・点検・外した人）を担当ごとに数える。社長・事務は全員分、営業は自分の分 */
 function lmActData(d){const all=lmCanSt(),me=USER?stUni(USER.name):"デモ",A={},add=(who,k,j,t)=>{who=stUni(who||"")||"（不明）";if(!all&&who!==me)return;const a=A[who]=A[who]||{cal:[],ck:[],ins:[],out:[],pc:[]};a[k].push({j,t})};
  const rows={};(DB.caselog||[]).forEach(l=>{if(l.kind!=="地図"||l.state==="削除")return;let j={};try{j=JSON.parse(l.text||"{}")}catch(e){}j.code=String(l.case||"").slice(2);rows[j.code]=j;
@@ -1045,7 +1047,7 @@ function lmCmpHtml(p,old,keep){const R={};p.rows.forEach(r=>R[r.code]=r);const d
  const grp=L=>{const g={};L.forEach(j=>{const w=lmStaff(j)||"担当なし";(g[w]=g[w]||[]).push(j)});return Object.keys(g).sort().map(w=>`<div><b>${esc(w)}</b> ${g[w].length}人：<span class="meta">${g[w].map(j=>esc(lmName(j))).join("、")}</span></div>`).join("")};
  return `<div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:#e8f5e9"><b>📅 マイマップでは済・アプリではまだ：${up.length}人</b>${up.length?`<span class="meta">（取り込むと済になるのは ${upGo.length}人）</span><details><summary class="meta" style="cursor:pointer">担当ごとに見る</summary><div style="max-height:220px;overflow:auto;font-size:13px">${grp(up)}</div></details>`:""}
  ${appOnly.length?`<div class="meta" style="margin-top:4px">参考：アプリでは済・マイマップではまだ ${appOnly.length}人${keep?"（アプリの済をそのまま残します）":"（上書きすると「まだ」に戻ります）"}</div><details><summary class="meta" style="cursor:pointer">見る</summary><div style="max-height:160px;overflow:auto;font-size:13px">${grp(appOnly)}</div></details>`:""}</div>`}
-function lmImpOpt(p){const codes=new Set(p.rows.map(r=>r.code)),old=lmRows(),miss=old.filter(j=>!codes.has(j.code)),ex=old.filter(j=>codes.has(j.code)),tch=ex.filter(lmAppTouched),nw=p.rows.filter(r=>!old.some(j=>j.code===r.code)).length,keep=S.lmImpKeep!==false;
+function lmImpOpt(p){const codes=new Set(p.rows.map(r=>r.code)),old=lmRows(),miss=old.filter(j=>!codes.has(j.code)&&!j.app),ex=old.filter(j=>codes.has(j.code)),tch=ex.filter(lmAppTouched),nw=p.rows.filter(r=>!old.some(j=>j.code===r.code)).length,keep=S.lmImpKeep!==false;
  return `<div class="form" style="margin-top:6px;padding:8px 10px"><div><b>取り込み方</b></div>
  <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="lmik" style="width:auto" ${keep?"":"checked"} onchange="S.lmImpKeep=false;render()"> マイマップの内容で上書き（アプリで使い始める前）</label>
  <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="lmik" style="width:auto" ${keep?"checked":""} onchange="S.lmImpKeep=true;render()"> アプリで入れた内容を残す（使い始めた後）</label>
@@ -2494,7 +2496,7 @@ const rtCtGoer=r=>{const m=String(r.ct_doc||"").match(/@(\S+)/);return m?m[1]:rt
 /* 11/30 社長：担当は選択式。今いる営業だけ（辞めた人は出さない） */
 const ST_GONE=["高本"];
 const stActive=()=>[...new Set((DB.users||[]).filter(u=>u.role!=="jimu"&&String(u.active||"有")!=="無").map(u=>stUni(u.name)))].filter(n=>n&&!ST_GONE.includes(n));
-const stSelect=(id,cur,onch,w)=>{const L=stActive(),c=stUni(cur);return `<select class="sim" ${id?`id="${id}"`:""} style="width:${w||100}px" ${onch?`onchange="${onch}"`:""}><option value="">担当なし</option>${L.map(n=>`<option value="${esc(n)}" ${n===c?"selected":""}>${esc(n)}</option>`).join("")}${c&&!L.includes(c)?`<option value="${esc(cur)}" selected>${esc(c)}（前の担当）</option>`:""}</select>`};
+const stSelect=(id,cur,onch,w)=>{const L=stActive(),c=stUni(cur);return `<select class="sim" ${id?`id="${id}"`:""} style="width:${typeof w==="string"?w:(w||100)+"px"}" ${onch?`onchange="${onch}"`:""}><option value="">担当なし</option>${L.map(n=>`<option value="${esc(n)}" ${n===c?"selected":""}>${esc(n)}</option>`).join("")}${c&&!L.includes(c)?`<option value="${esc(cur)}" selected>${esc(c)}（前の担当）</option>`:""}</select>`};
 const rtGoers=()=>[...new Set(rtStaffs().filter(x=>x!=="（担当なし）").concat((DB.users||[]).filter(u=>u.role!=="jimu"&&String(u.active||"有")!=="無").map(u=>stUni(u.name))))].filter(Boolean);
 window.rtCtGo=(id,name)=>{const r=(DB.rentals||[]).find(x=>x.id===id);if(!r)return;const d=rtCtISO(r)||today(),st=rtCtStaff(r);rtPut(id,{ct_print:"済",ct_doc:"出 "+d+(name&&name!==st?" @"+name:"")});
  if(name&&name!==st){const me=myId();(DB.users||[]).filter(u=>stUni(u.name)===name&&u.email&&u.email!==me).forEach(u=>{persist([{table:"msgs",row:{id:newId("m"),req:dmKey(me,u.email),office:"",to:u.email,from:me,fromName:USER?USER.name:"デモ",text:"🚗 契約に行く依頼が1件あります（"+(st?"担当 "+st+" の分":"")+"）\n「やること」で確認できます。",at:new Date().toISOString(),read:""}}]).catch(()=>{})});toast(name+" さんに頼みました")}};
@@ -2698,14 +2700,33 @@ window.lmOnlyGo=async b=>{const L=lmOnly();if(!L.length)return;
  if(!await uiConfirm("利用者マップにはいて、この一覧にいない "+L.length+"人 を足します。\n名前・顧客コード・担当・住所が入ります（居宅・ケアマネは空なので、分かる人は後で入れてください）。\n次にケアレンツの取り込みをした時、同じ顧客コードの人は正しい内容で上書きされます。"))return;
  if(!await impPre("マップから利用者を足す",ops,{any:true}))return;if(b&&b.tagName)b.disabled=true;
  try{for(let i=0;i<ops.length;i+=100)await persist(ops.slice(i,i+100));impLog("マップから利用者を足す","");toast(L.length+"人 を足しました。入退院の「⋯」→「未登録をつなぐ」も押してください");render()}catch(e){if(b&&b.tagName)b.disabled=false;toast("足せませんでした："+errText(e))}};
+/* 11/30 社長：アプリで追加した人を地図に出す（住所から位置を出して、地図のタップで直せる） */
+let CLMAP=null,CLMK=null;
+function clMapHtml(u){const j=lmRows().find(x=>x.code===pcode(u));
+ return `<div class="form" style="padding:8px 10px;margin:8px 0">${j?`<b>📍 地図に出ています</b> <button class="btn sm" type="button" onclick="clMapOpen('${u.id}')">位置を直す</button>`:`<b>📍 まだ地図に出ていません</b> <button class="btn sm primary" type="button" onclick="clMapOpen('${u.id}')">📍 地図に出す</button>`}
+ ${S.clMap===u.id?`<div class="meta" style="margin-top:6px">地図をタップするか、ピンを動かして家の場所に合わせてください。</div><div id="clmap" style="height:300px;border-radius:10px;border:1px solid var(--line);margin-top:4px"></div><div style="display:flex;gap:6px;margin-top:6px"><button class="btn primary" type="button" onclick="clMapSave('${u.id}',this)">この場所で保存</button><button class="btn" type="button" onclick="S.clMap=null;render()">やめる</button></div>`:""}</div>`}
+window.clMapOpen=async id=>{S.clMap=id;render();try{await loadLeaflet()}catch(e){toast(errText(e));return}
+ const u=DB.clients.find(x=>x.id===id),el=$("#clmap");if(!u||!el)return;const j=lmRows().find(x=>x.code===pcode(u));let c=j&&j.lat!=null?[+j.lat,+j.lng]:null,z=18;
+ if(!c&&u.addr&&MODE==="live"){try{const d=await api("geo",{addrs:[u.addr]}),g=d.res&&d.res[0];if(g&&isFinite(g.lat))c=[+g.lat,+g.lng]}catch(e){}}
+ if(!c){c=S.pos?[S.pos.lat,S.pos.lng]:HQ?[HQ.lat,HQ.lng]:[34.49,133.36];z=15}
+ const el2=$("#clmap");if(!el2)return;try{CLMAP&&CLMAP.remove()}catch(e){}CLMAP=L.map(el2).setView(c,z);L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(CLMAP);
+ CLMK=L.marker(c,{draggable:true}).addTo(CLMAP);CLMAP.on("click",e=>CLMK.setLatLng(e.latlng));setTimeout(()=>{try{CLMAP.invalidateSize()}catch(e){}},100)};
+window.clMapSave=async(id,b)=>{if(!CLMK)return;const u=DB.clients.find(x=>x.id===id);if(!u)return;const ll=CLMK.getLatLng(),code=pcode(u),j=lmRows().find(x=>x.code===code);
+ const nj=Object.assign(j?lmClean(j):{},{nm:String(u.name||"").replace(/\s*様$/,""),lat:+ll.lat.toFixed(6),lng:+ll.lng.toFixed(6),fix:1,addr:u.addr||"",app:1});if(u.staff&&!(j&&j.stFix)){nj.st=u.staff}
+ if(b)b.disabled=true;
+ try{await persist([{table:"caselog",row:{id:"lm"+code,case:"m:"+code,kind:"地図",text:JSON.stringify(nj),state:"",rec:"",by:myId(),byName:USER?USER.name:"デモ",at:new Date().toISOString()}}]);S.clMap=null;try{CLMAP&&CLMAP.remove()}catch(e){}CLMAP=null;buzz(60);toast("地図に出しました");render()}
+ catch(e){if(b)b.disabled=false;toast("保存できませんでした："+errText(e))}};
 function clForm(){const isNew=S.clOpen==="new",u=isNew?{name:"",lv:"",items:""}:clientOf(S.clOpen);if(!u)return "";const x=clRow(u),o=x.o,cms=o?DB.cms.filter(c=>c.office===o.id&&cst(c)==="在籍"):[];
  return `<div class="form" style="max-width:640px"><b>${isNew?"新規利用者を登録":"🧑 "+esc(u.name)}</b>
   <div class="row2"><label>町名<input id="cl-town" value="${esc(x.town)}" placeholder="例：横尾町"></label><label>氏名<input id="cl-name" value="${esc(isNew?"":x.name.replace(/ 様$/,""))}" placeholder="例：松井 太郎"></label></div>
   <label>居宅<input id="cl-off" list="clOffs" value="${esc(x.off)}" placeholder="居宅名の一部を入れて候補から選ぶ" onchange="clOffPick(this.value)"></label>${officeList("clOffs")}
   <label>担当ケアマネ<select id="cl-cm"><option value="">（未定）</option>${cms.map(c=>`<option value="${c.id}" ${u.cm===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>
+  <label>住所<input id="cl-addr" value="${esc(u.addr||"")}" placeholder="例：福山市〇〇町1-2-3"></label>
+  <div class="row2"><label>電話<input id="cl-tel" inputmode="tel" value="${esc(u.tel||"")}"></label><label>担当営業${stSelect("cl-st",isNew&&USER?USER.name:(u.staff||""),"","100%")}</label></div>
   <div class="row2"><label>要介護度<select id="cl-lv">${["","要支援1","要支援2","要介護1","要介護2","要介護3","要介護4","要介護5","申請中"].concat(u.lv&&!["要支援1","要支援2","要介護1","要介護2","要介護3","要介護4","要介護5","申請中"].includes(u.lv)?[u.lv]:[]).map(v=>`<option ${v===(u.lv||"")?"selected":""}>${v}</option>`).join("")}</select></label><label>品目<input id="cl-items" value="${esc(u.items||"")}" placeholder="例：特殊寝台・車いす"></label></div>
   ${isNew?`<div class="meta">あとでケアレンツのマスターを取り込んだとき、同じ居宅・同じ名前の人はこの登録にまとめます。</div>`:""}
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="button" onclick="clSave('${isNew?"":u.id}',this)">保存</button><button class="btn" type="button" onclick="S.clOpen=null;render()">閉じる</button></div>
+  ${isNew||u.code?"":clMapHtml(u)}
   ${isNew?"":clDetail(u)}
   ${isNew?"":`<div class="meta" style="margin-top:8px">${x.h?"🏥 "+esc(x.h.kind||"入院")+"中（"+esc(md(x.h.inDate))+"〜） ・ ":""}${esc(u.recent||"")}</div>`}</div>`}
 
@@ -2958,9 +2979,9 @@ window.clOffPick=v=>{const o=DB.offices.find(x=>x.name===v)||officeCands(v)[0];c
 window.clSave=async(id,b)=>{const town=$("#cl-town").value.trim(),nm=$("#cl-name").value.trim().replace(/\s*様$/,"");if(!nm){toast("氏名を入れてください");return}
  const ov=$("#cl-off").value.trim(),o=DB.offices.find(x=>x.name===ov)||(ov?(officeCands(ov).length===1?officeCands(ov)[0]:null):null);if(ov&&!o){toast("居宅は候補から選んでください");return}
  const name=(town?town+" ":"")+nm+" 様",n2=snorm(name);if(!id&&DB.clients.some(u=>snorm(u.name)===n2&&(!o||clOffice(u)===o.id))){if(!await uiConfirm("同じ名前の利用者がもう登録されています。それでも登録しますか？"))return}
- const row={id:id||newId("u"),name,office:o?o.id:"",cm:$("#cl-cm").value,lv:$("#cl-lv").value,items:$("#cl-items").value.trim()};
+ const row={id:id||newId("u"),name,office:o?o.id:"",cm:$("#cl-cm").value,lv:$("#cl-lv").value,items:$("#cl-items").value.trim(),addr:$("#cl-addr").value.trim(),tel:$("#cl-tel").value.trim(),staff:$("#cl-st").value};
  if(!id){row.status="ok";row.recent="アプリで登録（"+today()+" "+(USER?USER.name:"デモ")+"）"}
- b.disabled=true;try{await persist([{table:"clients",row}]);toast(id?"保存しました":"利用者を登録しました");S.clOpen=null;render()}catch(e){b.disabled=false;toast("保存できませんでした："+errText(e))}};
+ b.disabled=true;try{await persist([{table:"clients",row}]);if(!id){toast("利用者を登録しました。地図に出す場所を決めてください");S.clOpen=row.id;render();setTimeout(()=>clMapOpen(row.id),150)}else{const j=lmRows().find(x=>x.code===pcode(row));if(j&&(j.st!==row.staff||j.nm!==name.replace(/\s*様$/,"")))lmSet(j.code,{st:row.staff,stFix:1,nm:name.replace(/\s*様$/,"")},null,"保存しました");else toast("保存しました");S.clOpen=null;render()}}catch(e){b.disabled=false;toast("保存できませんでした："+errText(e))}};
 /* ===== 入退院管理（紙の「入退院管理表」と同じ項目） ===== */
 const HM_KIND=["入院","入所","ショート","ロングショート"],HM_FAX=["","済","自社"],HM_PICK=["","解約","死亡"];
 const hmName=h=>{const u=h.client?clientOf(h.client):null;return u?nmOnly(u.name):(h.clientName||"")};
@@ -4010,7 +4031,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w123";
+const APP_VER="w124";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);

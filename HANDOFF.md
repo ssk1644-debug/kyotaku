@@ -30,3 +30,8 @@
 ## w123 (11/30)
 - 居宅一覧「＋ 居宅を追加」offNewForm/offNewSave（名前・住所・電話・担当email）→ 登録後に居宅を開いて地図で位置（opMapOpen）
 - 位置未登録の居宅にも「🗺 地図で登録」
+
+## w124 (11/30)
+- 新規利用者フォームに住所・電話・担当営業(stSelect cl-st)。登録後そのまま地図でピン位置（clMapOpen/clMapSave）
+- アプリ追加の利用者（codeなし）は pcode(u)=「8」+idハッシュ11桁 で地図行(caselog lm+pcode, app:1)とつなぐ。lmClient もcodeなしはpcodeで索引
+- マイマップ取り込みの「いない人を外す」は app 行を対象外
