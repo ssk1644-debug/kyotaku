@@ -654,7 +654,7 @@ function viewVisit(){
   <span class="meta">定休日：<b style="color:${isClosed(o,today())?"var(--alert)":"var(--ink)"}">${esc(hdLabel(o)||"未登録")}</b>${isClosed(o,today())?' <b style="color:var(--alert)">（本日休み）</b>':""} <button class="btn sm" type="button" onclick="S.hdEdit='${o.id}';S.staffEdit=false;S.opFix=null;render()">${hdLabel(o)?"変更":"登録"}</button></span>
   ${S.hdEdit===o.id?`<div style="flex-basis:100%">${hdForm(o)}</div>`:""}
   <span class="meta">担当：<b style="color:var(--ink)">${esc(staffNames(o))}</b>${canStaffEdit()&&!S.staffEdit?` <button class="btn sm" type="button" onclick="S.staffEdit=true;S.hdEdit=null;S.opFix=null;render();setTimeout(()=>{const f=document.querySelector('#st1');if(f){f.scrollIntoView({block:'center'});f.focus()}},50)">変更</button>`:""}</span>
-  ${o.lat==null?`<span class="meta">位置が未登録です ${S.pos?`<button class="btn sm" onclick="setOfficePos('${o.id}')">今いる場所を登録</button>`:"（現在地が取れると登録できます）"}</span>`:`<button class="btn sm" type="button" onclick="S.opFix=S.opFix==='${o.id}'?null:'${o.id}';render()">📍 位置を直す</button>`}</div>
+  ${o.lat==null?`<span class="meta">位置が未登録です ${S.pos?`<button class="btn sm" onclick="setOfficePos('${o.id}')">今いる場所を登録</button>`:""} <button class="btn sm" type="button" onclick="S.opFix='${o.id}';render();opMapOpen('${o.id}')">🗺 地図で登録</button></span>${S.opFix===o.id?"":""}`:`<button class="btn sm" type="button" onclick="S.opFix=S.opFix==='${o.id}'?null:'${o.id}';render()">📍 位置を直す</button>`}</div>
  ${S.opFix===o.id?`<div class="form" style="padding:8px 10px;margin:6px 0"><b>📍 居宅の位置を直す</b><div class="meta">近づいたときに自動で開く位置です。</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${S.pos?`<button class="btn sm primary" type="button" onclick="opFixHere('${o.id}')">今いる場所にする</button>`:`<span class="meta">（現在地が取れると「今いる場所にする」が使えます）</span>`}${o.addr&&MODE==="live"&&(canAdmin()||isJimu())?`<button class="btn sm" type="button" onclick="opFixAddr('${o.id}',this)">住所から出し直す</button>`:""}${canStaffEdit()||canAdmin()||isJimu()?`<button class="btn sm" type="button" onclick="opMapOpen('${o.id}')">🗺 地図で直す</button>`:""}<button class="btn sm" type="button" onclick="S.opFix=null;S.opMap=null;render()">やめる</button></div>
  ${S.opMap===o.id?`<div class="meta" style="margin-top:6px">地図をタップするか、ピンを動かして正しい場所に合わせてください。</div><div id="opmap" style="height:300px;border-radius:10px;border:1px solid var(--line);margin-top:4px"></div>
  <input id="op-addr" class="sim" style="width:100%;margin-top:6px" placeholder="住所（直すときだけ）" value="${esc(o.addr||"")}">
@@ -4010,7 +4010,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w122";
+const APP_VER="w123";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
@@ -4337,11 +4337,23 @@ function staffForm(o){const s=staffOf(o);const names=[...new Set(DB.offices.flat
 window.saveStaff=async(e,id)=>{e.preventDefault();const v=[$("#st1").value,$("#st2").value].filter(Boolean);
  try{await persist([{table:"offices",row:{id,staff:[...new Set(v)].join(",")}}]);S.staffEdit=false;toast("担当を保存しました");render()}catch(err){toast("保存できませんでした："+errText(err))}};
 function canAdmin(){return MODE==="demo"||(USER&&USER.role==="admin")}
+/* 11/30 社長：居宅を手で追加（名前・住所・電話・担当）。保存後に位置を地図で決める */
+function offNewForm(){const U=(DB.users||[]).filter(u=>u.email&&u.role!=="jimu"&&String(u.active||"有")!=="無"&&!ST_GONE.includes(stUni(u.name)));
+ return `<div class="form" style="padding:8px 10px;margin:0 0 8px"><b>＋ 居宅を追加</b>
+ <input id="on-n" class="sim" style="width:100%;margin-top:6px" placeholder="居宅の名前（例：〇〇居宅介護支援事業所）">
+ <input id="on-a" class="sim" style="width:100%;margin-top:6px" placeholder="住所">
+ <input id="on-t" class="sim" style="width:100%;margin-top:6px" inputmode="tel" placeholder="電話">
+ <label class="meta" style="display:block;margin-top:6px">担当 <select id="on-s" class="sim"><option value="">（未設定）</option>${U.map(u=>`<option value="${esc(u.email)}" ${u.email===myId()?"selected":""}>${esc(stUni(u.name))}</option>`).join("")}</select></label>
+ <div style="display:flex;gap:6px;margin-top:8px"><button class="btn primary" type="button" onclick="offNewSave(this)">登録して位置を決める</button></div></div>`}
+window.offNewSave=async b=>{const g=k=>String(($("#on-"+k)||{}).value||"").trim(),name=g("n");if(!name){toast("居宅の名前を入れてください");return}
+ const nn=snorm(name);if(DB.offices.some(o=>snorm(o.name)===nn)){if(!await uiConfirm("同じ名前の居宅がもう登録されています。それでも登録しますか？"))return}
+ const o={id:newId("o"),name,addr:g("a")||"住所未登録",tel:g("t"),lat:null,lng:null,notices:[],staff:g("s")};b.disabled=true;
+ try{await persist([{table:"offices",row:o}]);S.offNew=false;toast("居宅を登録しました。地図で位置を決めてください");openOffice(o.id);setTimeout(()=>{S.opFix=o.id;render();opMapOpen(o.id)},120)}catch(e){b.disabled=false;toast("登録できませんでした："+errText(e))}};
 function viewList(){
  const wv=wideV(),so=(wv?[]:[["near","近い順"]]).concat([["addr","住所順（町名ごと）"],["gap","訪問が空いている順"],["name","名前順"]],wv?[["staff","担当営業順"]]:[]);
  const cur=wv&&(!S.sort||S.sort==="near")?"name":(S.sort||"near"),stn=S.staffF?(S.staffF==="none"?"担当：未設定":"担当："+uName(S.staffF)):"";
  const sum=[wv?(stn||"全員の担当"):mineEff()?"自分の担当だけ":"全員の担当",S.gap?"訪問"+GAP_DAYS+"日以上空き":"",S.distf?"配布物で絞り込み":"",(so.find(x=>x[0]===cur)||so[0])[1]].filter(Boolean).join("・");
- return `<div class="section-t"><h2>居宅一覧</h2><span class="meta">全${DB.offices.length}件</span></div>
+ return `<div class="section-t"><h2>居宅一覧</h2><span class="meta">全${DB.offices.length}件</span>${canStaffEdit()||isJimu()?` <button class="btn sm primary" type="button" style="margin-left:auto" onclick="S.offNew=!S.offNew;render()">${S.offNew?"×":"＋ 居宅を追加"}</button>`:""}</div>${S.offNew?offNewForm():""}
  <input class="search" id="lq" placeholder="名前の一部で検索（ひらがな可・担当外も出ます）" value="${esc(S.lq||"")}" oninput="S.lq=this.value;const w=$('#jkWrap');if(w)w.hidden=!!S.lq;renderListOnly()">
  <details ${S.fopen||wv?"open":""} ontoggle="S.fopen=this.open" style="margin:-4px 0 6px;font-size:14px"><summary class="meta" style="cursor:pointer;padding:4px 0">絞り込み・並び順：${esc(sum)}</summary>
   <div style="display:flex;gap:6px 16px;flex-wrap:wrap;align-items:center;margin:6px 0 8px">
