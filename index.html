@@ -2816,7 +2816,7 @@ function krClBox(){if(!canImport())return "";const pl=S.kcPlan,nf=pl?Object.entr
 /* ===== ケアレンツの「新規契約」「契約解約リスト」を取り込む（事務・毎月）
    保存：clients（既存の列だけ）＋ caselog kind=契約、id="kn"+顧客コード、case="k:"+顧客コード、
    text=JSON{m 契約年月, s 初回レンタル開始日, end 全解約日, why 中止理由, it:[{c 契約NO,n 商品名,s 開始,e 解約日,y 理由}], ms 新規を入れた日, ce 解約を入れた日} ===== */
-const knD=v=>{let t=xd(v);const m=String(t).normalize("NFKC").match(/^(\d{4})\D(\d{1,2})\D(\d{1,2})/);return m?m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0"):""};
+const knD=v=>{let t=xd(v);{const w=String(t).normalize("NFKC").trim().match(/^([RHrh])\s*(\d{1,2})\D(\d{1,2})\D(\d{1,2})/);if(w)t=((/[Rr]/.test(w[1])?2018:1988)+ +w[2])+"-"+w[3]+"-"+w[4]}   /* 和暦 R8/11/4 */const m=String(t).normalize("NFKC").match(/^(\d{4})\D(\d{1,2})\D(\d{1,2})/);return m?m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0"):""};
 const knM=v=>{const s=String(v==null?"":v).normalize("NFKC").trim();if(/^\d{6}$/.test(s))return s.slice(0,4)+"-"+s.slice(4);if(typeof v==="number"&&v>20000&&v<80000)return xd(v).slice(0,7);const m=s.match(/(\d{4})\D{0,2}(\d{1,2})/);return m?m[1]+"-"+m[2].padStart(2,"0"):""};
 function knGet(code){let v=null;(DB.caselog||[]).forEach(l=>{if(l.kind==="契約"&&l.case==="k:"+code&&l.state!=="削除"){try{v=JSON.parse(l.text||"{}")}catch(e){}}});return v}
 const knEnded=k=>!!(k&&k.end&&!(k.s&&k.s>k.end));
@@ -2827,7 +2827,8 @@ function knLines(u){const k=u&&u.code?knGet(u.code):null;if(!k)return [];const L
   L.push(["レンタル品",(on.length?on.map(x=>"・"+x.n+(x.s?"（"+x.s+"〜）":"")).join("\n"):"（今借りている品はありません）")+(off.length?"\n― 解約済 ―\n"+off.map(x=>"・"+x.n+"（"+x.e+(x.y?" "+x.y:"")+"）").join("\n"):"")])}
  return L}
 let KN_NEW=null,KN_END=null,KN_ALL=null;
-async function knRead(f){await loadXlsx();const wb=XLSX.read(await f.arrayBuffer(),{type:"array"});
+async function knRead(f){await loadXlsx();const buf=await f.arrayBuffer();   /* 12/1 社長：ケアレンツのCSV（Shift_JIS）も読む */
+ const wb=/\.csv$/i.test(f.name||"")?XLSX.read(decodeBuf(buf),{type:"string",raw:true}):XLSX.read(buf,{type:"array"});
  for(const n of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[n],{defval:"",raw:true});if(!rows.length)continue;const h=rows[0];
   if("顧客コード" in h&&"初回レンタル開始日" in h)return {t:"new",rows};
   if("顧客コード" in h&&"解約日" in h&&"商品名" in h)return {t:"end",rows};
@@ -4031,7 +4032,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w125";
+const APP_VER="w126";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
