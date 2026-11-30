@@ -155,6 +155,7 @@ input.hmtool{font-weight:400}.seg button{border:0;background:var(--surface);padd
 /* タブ */
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
 .tabs-in{max-width:680px;margin:0 auto;display:flex}.tabs-in .tab{flex:1 1 0;min-width:0;position:relative;white-space:nowrap;font-size:12px;letter-spacing:-.02em;padding-left:0;padding-right:0}.tabs-in .tab[hidden]{display:none}
+@media(min-width:900px){.tabs-in{max-width:1100px}.tabs-in .tab{flex:1 1 auto;padding-left:8px;padding-right:8px}}   /* 11/30 PCでタブの文字が重なる */
 .tbadge{position:absolute;top:4px;left:calc(50% + 6px);background:var(--alert);color:#fff;border-radius:999px;font-size:11px;min-width:18px;height:18px;line-height:18px;padding:0 5px;font-weight:700}
 .tab{background:none;border:0;padding:10px 4px 12px;font-size:12.5px;color:var(--muted);display:grid;justify-items:center;gap:2px}
 .tab svg{width:22px;height:22px}
@@ -770,6 +771,18 @@ function lmActData(d){const all=lmCanSt(),me=USER?stUni(USER.name):"デモ",A={}
  (DB.caselog||[]).forEach(l=>{if(l.kind!=="利用者訪問"||!l.at||new Date(l.at).toLocaleDateString("sv-SE")!==d)return;const code=String(l.case||"").slice(2);add(l.byName,"ck",rows[code]||{code},new Date(l.at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"}))});
  pcVisits(d).forEach(v=>add(v.byName,"pc",{nm:pcLbl(v.t)+" "+v.nm},new Date(v.at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})));
  return A}
+/* 11/30 社長：地図から消した人・外した人を戻す（社長・事務）。消した人＝caselog state=削除、外した人＝gone（死亡・解約 or 利用終了90日） */
+function lmTrList(){const m={};(DB.caselog||[]).forEach(l=>{if(l.kind!=="地図")return;let j={};try{j=JSON.parse(l.text||"{}")}catch(e){}j.code=String(l.case||"").slice(2);j._l=l;m[j.code]=j});
+ return Object.values(m).filter(j=>j._l.state==="削除"||j.gone).sort((a,b)=>String(b._l.at||b.gone).localeCompare(String(a._l.at||a.gone)))}
+function lmTrBox(){const L=lmTrList(),q=lmK(S.lmTrQ||""),F=q?L.filter(j=>lmK(lmName(j)+" "+(j._l.byName||"")+" "+(j.goneBy||"")).includes(q)):L;
+ const dt=x=>x?new Date(x).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}):"";
+ return `<div class="form" style="padding:8px 10px;margin:0 0 6px"><b>🗑 地図から消した・外した人</b> <span class="meta">${L.length}人（新しい順）</span>
+ <input class="sim" style="width:100%;margin:6px 0" placeholder="名前・消した人で絞る" value="${esc(S.lmTrQ||"")}" oninput="S.lmTrQ=this.value;clearTimeout(window.__trT);window.__trT=setTimeout(render,400)">
+ <div style="max-height:320px;overflow:auto">${F.slice(0,80).map(j=>{const del=j._l.state==="削除";return `<div style="display:flex;gap:6px;align-items:center;padding:5px 0;border-top:1px solid var(--line)"><div style="flex:1;min-width:0"><b>${esc(lmName(j))} 様</b><div class="meta">${del?"🗑 消した："+esc(j._l.byName||"")+" "+dt(j._l.at):"🕊 外した："+esc(j.goneBy||"")+" "+esc(j.gone||"")+(j.goneWhy?"（"+esc(j.goneWhy)+"）":j.goneHide?"":"（利用終了）")}</div></div><button class="btn sm primary" type="button" onclick="lmRestore('${esc(j.code)}',this)">↩ 戻す</button></div>`}).join("")||'<div class="meta">いません</div>'}</div></div>`}
+window.lmRestore=async(code,b)=>{const j=lmTrList().find(x=>x.code===code);if(!j)return;const l=j._l,nj=Object.assign({},j);delete nj._l;delete nj.code;
+ ["gone","goneBy","goneWhy","goneHide","goneNo"].forEach(k=>delete nj[k]);if(b)b.disabled=true;
+ try{await persist([{table:"caselog",row:{id:l.id,case:l.case,kind:"地図",text:JSON.stringify(nj),state:"",rec:"",by:myId(),byName:USER?USER.name:"デモ",at:new Date().toISOString()}}]);buzz(60);toast(lmName(j)+" 様を地図に戻しました");render()}
+ catch(e){if(b)b.disabled=false;toast("戻せませんでした："+errText(e))}};
 function lmActBox(){const d=S.lmActD||today(),A=lmActData(d),ks=Object.keys(A).sort(),sum=k=>ks.reduce((n,w)=>n+A[w][k].length,0),sh=x=>{const nd=new Date(d+"T00:00:00");nd.setDate(nd.getDate()+x);return nd.toLocaleDateString("sv-SE")};
  const nm=x=>esc(x.j&&x.j.nm||lmName(x.j||{})||"");
  return `<div class="form" style="padding:8px 10px;margin:0 0 6px"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><b>📊 動き</b><button class="btn sm" type="button" onclick="S.lmActD='${sh(-1)}';render()">◀</button><input type="date" class="sim" style="width:auto" value="${d}" onchange="S.lmActD=this.value;render()"><button class="btn sm" type="button" ${d>=today()?"disabled":""} onclick="S.lmActD='${sh(1)}';render()">▶</button>${d!==today()?`<button class="btn sm" type="button" onclick="S.lmActD='';render()">今日</button>`:""}</div>
@@ -1131,9 +1144,9 @@ function viewUmap(){const all=lmRows();const so=S.lmSo||(S.pos?"near":"staff"),f
   ${(np=>np.length?`<button class="btn sm" type="button" style="padding:5px 8px;flex:none;${S.lmNpOpen?"background:#c62828;color:#fff;border-color:#c62828":"color:#c62828;border-color:#c62828"}" onclick="S.lmNpOpen=!S.lmNpOpen;render()">📍位置なし ${np.length}</button>`:"")(lmNoPosAll(live))}
   <div class="seg" style="flex:none" title="近くを通った時の知らせ"><button type="button" class="${nearAll()?"":"on"}" style="padding:5px 8px" onclick="nearAllSet(false)">🔔自分</button><button type="button" class="${nearAll()?"on":""}" style="padding:5px 8px" onclick="nearAllSet(true)">🔔全員</button></div>
   <div class="seg" style="flex:none">${[["w","⚠"],["p","🅿"],["b","📝"]].map(([k,l])=>`<button type="button" title="${{w:"注意事項",p:"駐車場",b:"備考"}[k]}をピンに出す" class="${lmShow(k)?"on":""}" style="padding:5px 8px" onclick="lmShowT('${k}')">${l}</button>`).join("")}</div>
-  <button class="btn sm" type="button" style="padding:5px 8px;flex:none" onclick="S.lmOpt=!S.lmOpt;render()">⚙</button><button class="btn sm" type="button" style="padding:5px 8px;flex:none;${S.lmAct?"background:var(--accent);color:#fff":""}" onclick="S.lmAct=!S.lmAct;render()">📊 動き</button>
+  <button class="btn sm" type="button" style="padding:5px 8px;flex:none" onclick="S.lmOpt=!S.lmOpt;render()">⚙</button><button class="btn sm" type="button" style="padding:5px 8px;flex:none;${S.lmAct?"background:var(--accent);color:#fff":""}" onclick="S.lmAct=!S.lmAct;render()">📊 動き</button>${lmCanSt()?`<button class="btn sm" type="button" style="padding:5px 8px;flex:none;${S.lmTr?"background:var(--accent);color:#fff":""}" onclick="S.lmTr=!S.lmTr;render()">🗑 消した人</button>`:""}
  </div>
- ${S.lmNpOpen?lmNpBox(live):""}${S.lmAct?lmActBox():""}
+ ${S.lmNpOpen?lmNpBox(live):""}${S.lmAct?lmActBox():""}${S.lmTr&&lmCanSt()?lmTrBox():""}
  ${S.lmOpt?`<div class="form" style="padding:8px;margin:0 0 6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
   <div class="seg">${[["near","近い順"],["staff","担当順"],["town","町名順"]].map(([k,l])=>`<button type="button" class="${so===k?"on":""}" onclick="S.lmSo='${k}';render()">${l}</button>`).join("")}</div>
   ${canImport()&&S.lmImp?`<button class="btn sm" type="button" onclick="S.lmImp=false;S.lmOpt=false;render()">📥 マイマップ取り込みを隠す</button>`:""}<button class="btn sm" type="button" onclick="S.lmOpt=false;render()">閉じる</button></div>`:""}
@@ -3992,7 +4005,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w120";
+const APP_VER="w121";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
@@ -4913,7 +4926,8 @@ function render(){setTimeout(nmSplit,0);
  if((isJimu()||(JIMU_URL&&seeJimu()&&!S.jimuInit))&&["visit","cards","sched"].includes(S.view)){S.view="jimu";S.jimuInit=true}
  document.body.classList.toggle("wide",S.view==="jimu"||S.view==="umap");
  if(S.view==="jimu"&&!seeJimu())S.view="visit";
- {const tj=$("#t-jimu");if(tj)tj.hidden=!seeJimu();["t-jledger","t-jhosp","t-jcl","t-jreq"].forEach(id=>{const t=$("#"+id);if(t)t.hidden=!(seeJimu()&&jimuMode())});["t-visit","t-cards","t-sched"].forEach(id=>{const t=$("#"+id);if(t)t.hidden=isJimu()||(MODE==="live"&&jimuMode())});   /* 11/25 社長：利用者の地図は事務の画面にも出す */if(tj&&MODE==="live"&&!jimuMode())tj.hidden=true;{const tn=$("#t-nippo");if(tn)tn.hidden=!(canAdmin()&&MODE!=="setup")}}
+ {const tj=$("#t-jimu");if(tj)tj.hidden=!seeJimu();["t-jledger","t-jhosp","t-jcl","t-jreq"].forEach(id=>{const t=$("#"+id);if(t)t.hidden=!(seeJimu()&&jimuMode())});{const t=$("#t-umap");if(t&&t.lastChild)t.lastChild.textContent=(isJimu()||jimuMode())?"利用者マップ":"利用者"}
+ ["t-visit","t-cards","t-sched"].forEach(id=>{const t=$("#"+id);if(t)t.hidden=isJimu()||(MODE==="live"&&jimuMode())});   /* 11/25 社長：利用者の地図は事務の画面にも出す */if(tj&&MODE==="live"&&!jimuMode())tj.hidden=true;{const tn=$("#t-nippo");if(tn)tn.hidden=!(canAdmin()&&MODE!=="setup")}}
  document.querySelectorAll(".tab").forEach(t=>t.setAttribute("aria-current",t.dataset.v===S.view));jimuTabsUpd();
  if(S.view==="case"&&!(DB.cases||[]).some(c=>c.id===S.caseId))S.view="log";
  document.querySelectorAll(".tab").forEach(t=>t.setAttribute("aria-current",t.dataset.v===(S.view==="case"?"log":S.view)));jimuTabsUpd();
