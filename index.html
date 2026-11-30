@@ -523,11 +523,13 @@ async function onCredential(resp){S.loginMsg="確認中…";render();
  try{const d=await api("login",{idToken:resp.credential});SESSION=d.session;try{localStorage.setItem("kyotaku-s",SESSION)}catch(e){}
   USER=d.user;S.loginMsg="";await boot()}
  catch(e){USER=null;S.loginMsg=errText(e);render()}}
-async function boot(){const c=await cacheLoad();
+/* 11/30 社長：起動が遅い → バージョンと起動の時間を表示（画面＝前回データで出るまで／最新＝サーバーから取り終わるまで） */
+const BT={};const btS=x=>(x/1000).toFixed(1);
+async function boot(){BT.s=performance.now();const c=await cacheLoad();BT.c=performance.now();
  if(c){Object.assign(DB,c.db);USER=c.user;S.loading=false;S.bgLoad=true;fillSim();restoreLast();setTimeout(checkShared,300);
-  if(!DB.offices.some(o=>o.id===S.office))S.office=null;render()}
+  if(!DB.offices.some(o=>o.id===S.office))S.office=null;render();BT.r=performance.now()}
  else{S.loading=true;render()}
- try{await loadAll();S.loading=false;S.bgLoad=false;fillSim();cacheSave();
+ try{const t0=performance.now();await loadAll();BT.l=performance.now();BT.net=BT.l-t0;S.loading=false;S.bgLoad=false;fillSim();cacheSave();
   if(!c){restoreLast();setTimeout(checkShared,300)}
   if(!DB.offices.some(o=>o.id===S.office))S.office=null;
   if(!c||!editingNow())render();else{const sb=$("#syncBtn");if(sb)sb.textContent="↻"}}
@@ -653,7 +655,10 @@ function viewVisit(){
   ${S.hdEdit===o.id?`<div style="flex-basis:100%">${hdForm(o)}</div>`:""}
   <span class="meta">担当：<b style="color:var(--ink)">${esc(staffNames(o))}</b>${canStaffEdit()&&!S.staffEdit?` <button class="btn sm" type="button" onclick="S.staffEdit=true;S.hdEdit=null;S.opFix=null;render();setTimeout(()=>{const f=document.querySelector('#st1');if(f){f.scrollIntoView({block:'center'});f.focus()}},50)">変更</button>`:""}</span>
   ${o.lat==null?`<span class="meta">位置が未登録です ${S.pos?`<button class="btn sm" onclick="setOfficePos('${o.id}')">今いる場所を登録</button>`:"（現在地が取れると登録できます）"}</span>`:`<button class="btn sm" type="button" onclick="S.opFix=S.opFix==='${o.id}'?null:'${o.id}';render()">📍 位置を直す</button>`}</div>
- ${S.opFix===o.id?`<div class="form" style="padding:8px 10px;margin:6px 0"><b>📍 居宅の位置を直す</b><div class="meta">近づいたときに自動で開く位置です。</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${S.pos?`<button class="btn sm primary" type="button" onclick="opFixHere('${o.id}')">今いる場所にする</button>`:`<span class="meta">（現在地が取れると「今いる場所にする」が使えます）</span>`}${o.addr&&MODE==="live"&&(canAdmin()||isJimu())?`<button class="btn sm" type="button" onclick="opFixAddr('${o.id}',this)">住所から出し直す</button>`:""}<button class="btn sm" type="button" onclick="S.opFix=null;render()">やめる</button></div></div>`:""}
+ ${S.opFix===o.id?`<div class="form" style="padding:8px 10px;margin:6px 0"><b>📍 居宅の位置を直す</b><div class="meta">近づいたときに自動で開く位置です。</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${S.pos?`<button class="btn sm primary" type="button" onclick="opFixHere('${o.id}')">今いる場所にする</button>`:`<span class="meta">（現在地が取れると「今いる場所にする」が使えます）</span>`}${o.addr&&MODE==="live"&&(canAdmin()||isJimu())?`<button class="btn sm" type="button" onclick="opFixAddr('${o.id}',this)">住所から出し直す</button>`:""}${canStaffEdit()||canAdmin()||isJimu()?`<button class="btn sm" type="button" onclick="opMapOpen('${o.id}')">🗺 地図で直す</button>`:""}<button class="btn sm" type="button" onclick="S.opFix=null;S.opMap=null;render()">やめる</button></div>
+ ${S.opMap===o.id?`<div class="meta" style="margin-top:6px">地図をタップするか、ピンを動かして正しい場所に合わせてください。</div><div id="opmap" style="height:300px;border-radius:10px;border:1px solid var(--line);margin-top:4px"></div>
+ <input id="op-addr" class="sim" style="width:100%;margin-top:6px" placeholder="住所（直すときだけ）" value="${esc(o.addr||"")}">
+ <div style="display:flex;gap:6px;margin-top:6px"><button class="btn primary" type="button" onclick="opMapSave('${o.id}',this)">この場所で保存</button></div>`:""}</div>`:""}
  ${S.staffEdit&&canStaffEdit()?staffForm(o):""}
 
  ${loBox(o)}
@@ -4005,7 +4010,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w121";
+const APP_VER="w122";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
@@ -4709,6 +4714,15 @@ window.commitCard=async e=>{e.preventDefault();
 const STAFF_OPEN_UNTIL="2026-12-03";
 function canStaffEdit(){return canAdmin()||(!!USER&&today()<=STAFF_OPEN_UNTIL)}
 /* 11/19 社長：登録済みの居宅の位置も直せる */
+/* 11/30 社長：居宅の位置を地図で直す（タップ／ピンを動かす）。住所も一緒に直せる */
+let OPMAP=null,OPMK=null;
+window.opMapOpen=async id=>{S.opMap=id;render();try{await loadLeaflet()}catch(e){toast(errText(e));return}
+ const o=DB.offices.find(x=>x.id===id),el=$("#opmap");if(!o||!el)return;const c=o.lat!=null&&o.lat!==""?[+o.lat,+o.lng]:S.pos?[S.pos.lat,S.pos.lng]:HQ?[HQ.lat,HQ.lng]:[34.49,133.36];
+ try{OPMAP&&OPMAP.remove()}catch(e){}OPMAP=L.map(el).setView(c,17);L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(OPMAP);
+ OPMK=L.marker(c,{draggable:true}).addTo(OPMAP);OPMAP.on("click",e=>OPMK.setLatLng(e.latlng));setTimeout(()=>{try{OPMAP.invalidateSize()}catch(e){}},100)};
+window.opMapSave=async(id,b)=>{if(!OPMK)return;const ll=OPMK.getLatLng(),o=DB.offices.find(x=>x.id===id)||{},ad=String(($("#op-addr")||{}).value||"").trim();
+ const row={id,lat:+ll.lat.toFixed(6),lng:+ll.lng.toFixed(6)};if(ad&&ad!==o.addr)row.addr=ad;if(b)b.disabled=true;
+ try{await persist([{table:"offices",row}]);S.opFix=null;S.opMap=null;try{OPMAP&&OPMAP.remove()}catch(e){}OPMAP=null;fillSim();toast("位置を直しました");render()}catch(e){if(b)b.disabled=false;toast("直せませんでした："+errText(e))}};
 window.opFixHere=async id=>{if(!S.pos)return;if(!await uiConfirm("今いる場所を、この居宅の位置にします。"))return;try{await persist([{table:"offices",row:{id,lat:S.pos.lat,lng:S.pos.lng}}]);S.opFix=null;fillSim();toast("位置を直しました");render()}catch(e){toast("直せませんでした："+errText(e))}};
 window.opFixAddr=async(id,b)=>{const o=DB.offices.find(x=>x.id===id);if(!o||!o.addr)return;b.disabled=true;try{const d=await api("geo",{addrs:[o.addr]}),g=d.res&&d.res[0];if(!g){toast("住所から位置が見つかりませんでした");b.disabled=false;return}
  await persist([{table:"offices",row:{id,lat:g.lat,lng:g.lng}}]);S.opFix=null;fillSim();toast("住所から位置を出し直しました");render()}catch(e){b.disabled=false;toast("直せませんでした："+errText(e))}};
@@ -4917,7 +4931,7 @@ function render(){setTimeout(nmSplit,0);
  renderGps();
  const gated=MODE==="setup"||(MODE==="live"&&(!USER||S.loading));
  document.querySelector(".tabs").hidden=gated;sim.hidden=gated||MODE==="live";
- {const jm=MODE==="live"&&jimuMode(),lb=jm?"アスポート 事務所":"アスポート 営業用";$("#brandSub").textContent=MODE==="demo"?lb+" ・ デモ（ダミーデータ）":USER?lb+" ・ "+USER.name:lb;const bm=$("#bMode");if(bm)bm.hidden=!jm;
+ {const jm=MODE==="live"&&jimuMode(),lb=jm?"アスポート 事務所":"アスポート 営業用";$("#brandSub").textContent=(MODE==="demo"?lb+" ・ デモ（ダミーデータ）":USER?lb+" ・ "+USER.name:lb)+" ・ "+APP_VER+(BT.l?"（起動 画面"+btS((BT.r||BT.l))+"秒／最新"+btS(BT.l)+"秒）":BT.r?"（画面"+btS(BT.r)+"秒・最新を読み込み中…）":"");const bm=$("#bMode");if(bm)bm.hidden=!jm;
   const mb=$("#modeBtn");if(mb){mb.hidden=!(MODE==="live"&&USER&&(USER.role==="admin"||isBoth())&&!S.loading);mb.innerHTML=jm?"🚗 営業<span class=\"ml\">の画面へ</span>":"🏢 事務<span class=\"ml\">所の画面へ</span>"}document.body.classList.toggle("jmm",!!jm)}
  if(MODE==="setup"){$("#app").innerHTML=viewSetup();return}
  if(gated){$("#app").innerHTML=viewLogin();renderGisButton();return}
