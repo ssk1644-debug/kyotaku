@@ -1108,6 +1108,7 @@ window.lmImport=async b=>{const pg=$("#lm-geo");if(pg&&pg.checked&&S.lmPlan){con
  if(!await impPre("マイマップ",ops)){b.disabled=false;return}try{for(let i=0;i<ops.length;i+=100){const st=$("#lm-st");if(st)st.textContent="保存中… "+i+"/"+ops.length;await persist(ops.slice(i,i+100))}impLog("マイマップ","");S.lmPlan=null;buzz(60);toast(p.rows.length+"件を取り込みました"+(rm?"（マイマップにいない人を外しました）":""));render()}
  catch(e){b.disabled=false;toast("取り込めませんでした："+errText(e))}};
 const lmIsWide=()=>innerWidth>=1000;
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.lmFull){S.lmFull=false;render()}});
 function viewUmap(){const all=lmRows();const so=S.lmSo||(S.pos?"near":"staff"),f=S.lmF||"todo",mode=S.lmMode||"map",wide=lmIsWide(),sts=lmStaffs();
  if(!all.length)return `${isJimu()||jimuMode()?"":pcBox()}${canImport()?lmImportBox():""}<div class="empty">まだ取り込まれていません。${canImport()?"上の「マイマップを取り込む」から入れてください。":"事務所で取り込むと出ます。"}</div>`;
  const stE=lmStE(),me=lmMe(),allS=stE?all.filter(j=>lmStaff(j)===stE):all;
@@ -1115,7 +1116,8 @@ function viewUmap(){const all=lmRows();const so=S.lmSo||(S.pos?"near":"staff"),f
  const stRow=`<div class="seg" style="flex:none">${me?chip("@me","自分",me,lmStV()==="@me"||lmStV()===me):""}${chip("","全員","",!stE)}${sts.filter(x=>x!==me).map(x=>chip(x,x,x,lmStV()===x)).join("")}</div>`;
  const live=allS.filter(j=>!j.gone),n=k=>k==="todo"?live.filter(j=>!lmCal(j)&&!lmNoCal(j)).length:k==="doc"?live.filter(lmBusy).length:k==="go"?live.filter(j=>lmPri(j)>0).length+loList().length:k==="done"?live.filter(lmCal).length:allS.length;
  const soL={near:"近い順",staff:"担当順",town:"町名順"}[so]||"";
- const mapHtml=`<div style="position:relative;isolation:isolate"><div id="umap" style="height:60vh;min-height:300px;border-radius:12px;border:1px solid var(--line)"><div class="progress" style="padding:20px">地図を読み込み中…</div></div>${wide?"":`<div id="lmSheet">${lmSheetHtml()}</div>`}</div>`;
+ const mH=wide?"calc(100vh - 170px)":"60vh",full=!!S.lmFull;   /* 11/30 社長：PCでは地図を大きく。⛶で全画面 */
+ const mapHtml=`<div style="${full?"position:fixed;inset:0;z-index:60;background:#fff;padding:6px":"position:relative"};isolation:isolate"><button type="button" class="btn sm" style="position:absolute;bottom:${full?30:24}px;right:${full?16:10}px;z-index:1100;box-shadow:0 1px 4px rgba(0,0,0,.25)" onclick="S.lmFull=!S.lmFull;render()">${full?"✕ 戻す":"⛶ 大きく"}</button><div id="umap" style="height:${full?"calc(100vh - 12px)":mH};min-height:${wide?500:300}px;border-radius:12px;border:1px solid var(--line)"><div class="progress" style="padding:20px">地図を読み込み中…</div></div>${wide?"":`<div id="lmSheet">${lmSheetHtml()}</div>`}</div>`;
  return `${canImport()&&(S.lmImp||S.lmPlan)?lmImportBox():""}${isJimu()||jimuMode()?"":pcBox()}
  <form onsubmit="lmDoSearch();return false" style="display:flex;gap:6px;align-items:center;margin:4px 0">
   <div style="position:relative;flex:1;min-width:0"><input id="lmq" class="search" type="search" enterkeyhint="search" autocomplete="off" style="margin:0;width:100%;padding-right:30px" placeholder="名前・読み・町名・電話で探す" value="${esc(S.lmQ||"")}">${S.lmQ?`<button type="button" aria-label="消す" onclick="lmClearQ()" style="position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:none;font-size:20px;color:var(--muted);padding:0 6px">×</button>`:""}</div>
@@ -1138,7 +1140,7 @@ function viewUmap(){const all=lmRows();const so=S.lmSo||(S.pos?"near":"staff"),f
  ${lmPendHtml()}
  ${S.lmQ?`<div class="meta" style="margin-bottom:4px">「${esc(S.lmQ)}」を${S.lmQAll||!stE?"全員（"+all.length+"人）":esc(stE)+"さんの担当"}から検索 → <b>${lmFiltered().length}件</b>（区分の絞り込みは外しています）</div>`:""}
  ${S.lmFix?`<div class="notice" style="margin:4px 0;border:2px solid #e0a800">📍 <b>${esc(lmName(lmRows().find(x=>x.code===S.lmFix)||{}))} 様</b>の正しい場所を地図で押してください。<button class="btn sm" type="button" onclick="S.lmFix=null;render()">やめる</button></div>`:""}
- ${wide?`<div style="display:grid;grid-template-columns:420px 1fr;gap:10px;align-items:start"><div id="lmList" class="lmside" style="overflow:auto;height:60vh">${lmListHtml()}</div>${mapHtml}</div>`:mode==="list"&&!S.lmFix?`<div id="lmList">${lmListHtml()}</div>`:mapHtml}`}
+ ${wide?`<div style="display:grid;grid-template-columns:420px 1fr;gap:10px;align-items:start"><div id="lmList" class="lmside" style="overflow:auto;height:calc(100vh - 170px);min-height:500px">${lmListHtml()}</div>${mapHtml}</div>`:mode==="list"&&!S.lmFix?`<div id="lmList">${lmListHtml()}</div>`:mapHtml}`}
 function lmMini(j,act){const u=lmClient(j.code)||{},d=lmDist(j),st=lmStaff(j),A=lmAlerts(j);
  return `<div style="display:flex;gap:8px;align-items:center;padding:7px 4px;border-bottom:1px solid var(--line);cursor:pointer" onclick="${act}('${j.code}')"><span style="flex:none;width:28px;height:28px;border-radius:50%;background:${lmColor(j)};border:2px solid #fff;box-shadow:0 0 0 1px #bbb;display:grid;place-items:center;font-size:15px">${lmIcoHtml(lmStaffIco(st),20)}</span>
  <div style="flex:1;min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b>${esc(lmName(j))}</b> 様 ${lmStateTag(j)}</div><div class="meta" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(st)}${u.stay?" ・ 🏠 "+esc(String(u.stay).slice(0,14)):u.town?" ・ "+esc(u.town):""}${A.length&&!S.lmHideNote?" ・ "+esc(A[0]):""}${ckToday(j.code)?" ・ ✓訪問":""}</div></div>${d!=null?`<span class="meta" style="flex:none">${lmDistT(d)}</span>`:""}</div>`}
@@ -1211,7 +1213,7 @@ window.lmLocate=()=>{if(S.pos&&UMAP){UMAP.setView([S.pos.lat,S.pos.lng],17);retu
 let UMAP=null;
 async function drawUmap(){const el=$("#umap");if(!el)return;try{await loadLeaflet()}catch(e){el.textContent=e.message;return}if(!$("#umap"))return;
  const fresh=!!window.__lmAway;window.__lmAway=false;const c=UMAP&&!fresh?UMAP.getCenter():null,z=UMAP&&!fresh?UMAP.getZoom():null;if(UMAP){try{UMAP.remove()}catch(e){}UMAP=null}el.innerHTML="";
- {const tb=document.querySelector(".tabs"),top=el.getBoundingClientRect().top+scrollY,h=Math.max(300,innerHeight-top-(tb&&tb.offsetHeight?tb.offsetHeight:0)-8);el.style.height=h+"px";const sd=$("#lmList.lmside");if(sd)sd.style.height=h+"px"}
+ if(!S.lmFull){const tb=document.querySelector(".tabs"),top=el.getBoundingClientRect().top+scrollY,h=Math.max(300,innerHeight-top-(tb&&tb.offsetHeight?tb.offsetHeight:0)-8);el.style.height=h+"px";const sd=$("#lmList.lmside");if(sd)sd.style.height=h+"px"}
  UMAP=L.map(el,{preferCanvas:true});window.__lmMk={};L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap"}).addTo(UMAP);
  const L2=lmFiltered().filter(j=>j.lat!=null),pts=[],hq=!!S.lmQ;
  if(hq){const hit=new Set(L2.map(j=>j.code));lmBase().filter(j=>j.lat!=null&&!hit.has(j.code)).forEach(j=>{L.circleMarker([+j.lat,+j.lng],{radius:5,weight:1,color:"#fff",fillColor:lmColor(j),fillOpacity:.35,opacity:.5}).addTo(UMAP).on("click",()=>lmDetOpen(j.code))})}
@@ -2470,6 +2472,10 @@ const rtCtISO=r=>(String(r.ct_doc||"").match(/\d{4}-\d{2}-\d{2}/)||[""])[0];
 const rtCtDays=r=>rtCtOut(r)&&rtCtISO(r)?daysFrom(rtCtISO(r)):null;
 function rtCtStaff(r){if(r.staff)return stUni(r.staff);const cid=rtCliId(r),u=cid?clientOf(cid):null;return u&&u.staff?stUni(u.staff):""}
 const rtCtGoer=r=>{const m=String(r.ct_doc||"").match(/@(\S+)/);return m?m[1]:rtCtStaff(r)};
+/* 11/30 社長：担当は選択式。今いる営業だけ（辞めた人は出さない） */
+const ST_GONE=["高本"];
+const stActive=()=>[...new Set((DB.users||[]).filter(u=>u.role!=="jimu"&&String(u.active||"有")!=="無").map(u=>stUni(u.name)))].filter(n=>n&&!ST_GONE.includes(n));
+const stSelect=(id,cur,onch,w)=>{const L=stActive(),c=stUni(cur);return `<select class="sim" ${id?`id="${id}"`:""} style="width:${w||100}px" ${onch?`onchange="${onch}"`:""}><option value="">担当なし</option>${L.map(n=>`<option value="${esc(n)}" ${n===c?"selected":""}>${esc(n)}</option>`).join("")}${c&&!L.includes(c)?`<option value="${esc(cur)}" selected>${esc(c)}（前の担当）</option>`:""}</select>`};
 const rtGoers=()=>[...new Set(rtStaffs().filter(x=>x!=="（担当なし）").concat((DB.users||[]).filter(u=>u.role!=="jimu"&&String(u.active||"有")!=="無").map(u=>stUni(u.name))))].filter(Boolean);
 window.rtCtGo=(id,name)=>{const r=(DB.rentals||[]).find(x=>x.id===id);if(!r)return;const d=rtCtISO(r)||today(),st=rtCtStaff(r);rtPut(id,{ct_print:"済",ct_doc:"出 "+d+(name&&name!==st?" @"+name:"")});
  if(name&&name!==st){const me=myId();(DB.users||[]).filter(u=>stUni(u.name)===name&&u.email&&u.email!==me).forEach(u=>{persist([{table:"msgs",row:{id:newId("m"),req:dmKey(me,u.email),office:"",to:u.email,from:me,fromName:USER?USER.name:"デモ",text:"🚗 契約に行く依頼が1件あります（"+(st?"担当 "+st+" の分":"")+"）\n「やること」で確認できます。",at:new Date().toISOString(),read:""}}]).catch(()=>{})});toast(name+" さんに頼みました")}};
@@ -2495,7 +2501,7 @@ const rtDt=(r,k)=>`<input type="date" class="sim" value="${esc(isD(r[k])?r[k]:""
 const rtTb=(r,k,l)=>`<button type="button" class="btn sm ${r[k]==="済"?"primary":""}" style="padding:2px 8px" onclick="rtPut('${r.id}',{${k}:'${r[k]==="済"?"":"済"}'})">${r[k]==="済"?"✓ ":""}${l}</button>`;
 const rtLab=(l,x)=>`<label class="meta" style="display:inline-flex;gap:4px;align-items:center;margin:0;white-space:nowrap">${l}${x}</label>`;
 function rtHead(r){const cid=rtCliId(r),u=cid?clientOf(cid):null,amb=(rtAutoMap()[r.id]||"")[0]==="?"?rtAutoMap()[r.id].slice(1):"";
- return `<div class="form rth" style="padding:8px 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${rtLab("利用者",rtTx(r,"cname","名前",150))}${rtLab("品目",rtSel(r,"item",[""].concat(rtOpts("item"))))}${rtLab("居宅",`<input class="sim" style="width:200px" list="rtOfL" value="${esc(r.officeName||"")}" onchange="rtOff('${r.id}',this.value.trim())"><datalist id="rtOfL">${DB.offices.map(o=>`<option value="${esc(o.name)}">`).join("")}</datalist>`)}${rtLab("CM",rtTx(r,"cmName","",110))}${rtLab("担当",`<input class="sim" style="width:100px" list="rtStf2" value="${esc(r.staff||"")}" onchange="rtPut('${r.id}',{staff:this.value.trim()})"><datalist id="rtStf2">${rtStaffs().filter(x=>x!=="（担当なし）").concat((DB.users||[]).map(x=>stUni(x.name))).filter((x,i,a)=>x&&a.indexOf(x)===i).map(n=>`<option value="${esc(n)}">`).join("")}</datalist>`)}${rtLab("区分",rtSel(r,"kubun",rtOpts("kubun")))}${u&&!S.rtCliEd?`<span class="meta" style="flex:1 1 100%">✓ 利用者一覧とつながっています（${esc(clientLabel(u))}${r.client?"":"・名前で自動"}） <button class="btn sm" type="button" style="padding:1px 8px" onclick="S.rtCliEd=1;render()">変える</button></span>`:rtLab(amb?`利用者一覧の誰か（同じ名前が${amb}人）`:"利用者一覧から選ぶ",`<input class="sim" style="width:220px" list="rtCl2" value="${esc(u?clientLabel(u):"")}" placeholder="名前・読みで探す" onchange="S.rtCliEd=0;rtCli('${r.id}',this.value.trim())"><datalist id="rtCl2">${DB.clients.map(clOpt).join("")}</datalist>`)}</div>`}
+ return `<div class="form rth" style="padding:8px 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${rtLab("利用者",rtTx(r,"cname","名前",150))}${rtLab("品目",rtSel(r,"item",[""].concat(rtOpts("item"))))}${rtLab("居宅",`<input class="sim" style="width:200px" list="rtOfL" value="${esc(r.officeName||"")}" onchange="rtOff('${r.id}',this.value.trim())"><datalist id="rtOfL">${DB.offices.map(o=>`<option value="${esc(o.name)}">`).join("")}</datalist>`)}${rtLab("CM",rtTx(r,"cmName","",110))}${rtLab("担当",stSelect("",r.staff,`rtPut('${r.id}',{staff:this.value})`,100))}${rtLab("区分",rtSel(r,"kubun",rtOpts("kubun")))}${u&&!S.rtCliEd?`<span class="meta" style="flex:1 1 100%">✓ 利用者一覧とつながっています（${esc(clientLabel(u))}${r.client?"":"・名前で自動"}） <button class="btn sm" type="button" style="padding:1px 8px" onclick="S.rtCliEd=1;render()">変える</button></span>`:rtLab(amb?`利用者一覧の誰か（同じ名前が${amb}人）`:"利用者一覧から選ぶ",`<input class="sim" style="width:220px" list="rtCl2" value="${esc(u?clientLabel(u):"")}" placeholder="名前・読みで探す" onchange="S.rtCliEd=0;rtCli('${r.id}',this.value.trim())"><datalist id="rtCl2">${DB.clients.map(clOpt).join("")}</datalist>`)}</div>`}
 function rtFoot(r){return `<div class="form" style="padding:8px 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${rtLab("注意事項",rtSel(r,"note2",rtOpts("note2")))}${rtLab("メモ",rtTx(r,"memo","",200))}${rtLab("備考",rtTx(r,"biko","",280))}</div>`}
 window.rtOff=(id,v)=>{const o=DB.offices.find(x=>x.name===v);rtPut(id,{officeName:v,office:o?o.id:""})};
 window.rtCli=(id,v)=>{const u=v?findClient(v):null;if(v&&!u){toast("登録の利用者は候補から選んでください");return}rtPut(id,{client:u?u.id:""})};
@@ -2589,7 +2595,7 @@ function rtAddBar(){const P=S.rtPre||{},opt=k=>rtOpts(k).map(v=>`<option ${(k===
  <button class="btn sm" type="button" onclick="rtaKeep();S.rtaX=(S.rtaX||[]).concat([{i:"",k:($('#rta-k')||{}).value||"新規"}]);render()">＋ 品を足す</button>
  <label class="meta" style="display:flex;gap:4px;align-items:center">納品日<input id="rta-d" type="date" class="sim" value="${esc(P.d||today())}"></label>
  <input id="rta-o" list="rtaOf" placeholder="居宅" class="sim" style="width:170px" value="${esc(P.o||"")}"><datalist id="rtaOf">${DB.offices.map(o=>`<option value="${esc(o.name)}">`).join("")}</datalist>
- <input id="rta-c" placeholder="担当CM" class="sim" style="width:100px" value="${esc(P.c||"")}"><input id="rta-s" list="rtaSt" placeholder="担当営業" class="sim" style="width:90px" value="${esc(P.s||"")}"><datalist id="rtaSt">${rtStaffs().filter(x=>x!=="（担当なし）").concat((DB.users||[]).map(x=>stUni(x.name))).filter((x,i,a)=>x&&a.indexOf(x)===i).map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
+ <input id="rta-c" placeholder="担当CM" class="sim" style="width:100px" value="${esc(P.c||"")}">${stSelect("rta-s",P.s||"","",90)}
  <button class="btn sm primary" type="button" onclick="rtAddGo(this)">${(S.rtaX||[]).length?((S.rtaX.length+1)+"品を追加"):"追加"}</button><span id="rta-h" class="meta" style="color:#8e44ad;flex:1 1 100%">${P.cid&&clientOf(P.cid)?rtaKeiHint(clientOf(P.cid)):""}</span>${S.rtPre&&S.rtPre.req?`<span class="meta" style="background:#fff8e1;border-radius:8px;padding:2px 8px">${String(S.rtPre.req||"").startsWith("c:")?"🗂 タスクカード":"📨 依頼BOX"}から入れました・確認して「追加」</span><button class="btn sm" type="button" onclick="S.rtPre=null;render()">✕</button>`:`<span class="meta">ほかの項目は行を開いて入れられます</span>`}</div>`}
 /* 一覧から選んだ人が、いま契約中のレンタルを持っていれば区分を「追加」（既契約者の追加）に。違うこともあるので変えられる（11/17 社長） */
 const cliKei=u=>u&&u.useState!=="終了"?(DB.rentals||[]).filter(x=>x.state!=="削除"&&!rtStop(x)&&x.jflag!=="済"&&(x.client===u.id||rtCliId(x)===u.id)&&(confDone(x)||rtDone(x.ct_doc))):[];
@@ -3985,7 +3991,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w118";
+const APP_VER="w119";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
@@ -4889,7 +4895,8 @@ function nmSplit(){if(NM_DONE||S.loading||S.bgLoad||!USER&&MODE==="live"||!canAd
   else ops.push({table:"dist",row:{id:nid+"-"+d.office,item:nid,office:d.office,qty:nm.join(","),state:"配布済",date:d.date||"",by:d.by||""}})});
  persist(ops).then(()=>{toast("新年メモをカレンダーから分けました（"+(itYear(it)||"2027")+"年1月から）");render()}).catch(e=>{NM_DONE=false;toast("新年メモを分けられませんでした："+errText(e))})}
 function render(){setTimeout(nmSplit,0);
- if(S.view!=="umap")window.__lmAway=true;
+ if(S.view!=="umap"){window.__lmAway=true;S.lmFull=false}
+ if(S.view==="umap")setTimeout(()=>{try{UMAP&&UMAP.invalidateSize()}catch(e){}},80);
  try{fdStash()}catch(e){}
  try{dkCheck()}catch(e){}
  try{if(gpOn()&&!S.loading)gpStart()}catch(e){}

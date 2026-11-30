@@ -11,3 +11,7 @@
 - PCの現在地：精度>1000mは会社（HQ_ADDR 福山市引野町南1-18-25をgeoで変換しlocalStorage hqPos）。位置送信(gpTick)も精度>1000mは送らない
 - ほかの場所チェックイン：🔨工事、✏フリー（自由入力・候補 pcFreeTypes）。やること・日報（当日）にも表示
 - ちょいタスク：caselog kind=ちょいタスク JSON{t,due,where}、state=済で完了。チェックインの「次にすること」から作る/やることで＋足す。期限切れ赤
+
+## w119 (11/30)
+- 利用者マップ「⛶ 大きく」(S.lmFull, position:fixed全画面、Escで戻る、自動高さ合わせはfull時スキップ)。PCの一覧も画面下まで
+- レンタル台帳の担当を選択式 stSelect/stActive（role!=jimu・active!=無、ST_GONE=["高本"]は出さない。既存値は「（前の担当）」で残す）
