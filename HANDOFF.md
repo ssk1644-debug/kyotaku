@@ -45,3 +45,9 @@
 
 ## w127 (12/1)
 - 新規・解約取り込み：顧客コードの頭の0違い（0000001291 と 1291）を同じ人に（cOfがcodeN比較、knGetもcodeN、kOfはu.codeで保存）
+
+## w128 (12/1)
+- 利用終了→地図から消えるまで GONE_DAYS=60（90から）
+- 解約・死亡の札 goneTag（赤、goneWhyOf=goneWhy or 契約記録の中止理由+解約日）を吹き出し・一覧・詳細に。ピンは🕊
+- 「🕊 すぐ地図から外す」lmGoneNow（goneHide）。確認待ちに「すぐ外す」(lmPendOk now=1)、goneWhyを保存
+- 新規・解約の確認画面に「前に取り込み済み n人」
