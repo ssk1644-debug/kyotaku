@@ -3927,13 +3927,16 @@ function viewNippo(){if(!npOn()){S.view="sched";return viewSched()}if(S.npAll===
  ${canAdmin()?`<div class="seg" style="margin-left:auto"><button type="button" class="${all?"":"on"}" onclick="S.npAll=false;render()">自分の</button><button type="button" class="${all?"on":""}" onclick="S.npAll=true;render()">全員の</button></div>`:""}</div>`;
  const cms=x=>(x.cm||[]).map(c=>`<div class="logi"><div class="meta">${esc(c.byName||"")} ・ ${esc(fmtAt(c.at))}</div>${esc(c.t)}</div>`).join("");
  if(all){const L=npAll(d).sort((a,b)=>String(a.name).localeCompare(String(b.name)));const sub=new Set(L.map(x=>String(x.email).toLowerCase()));
-  const yet=salesList().filter(u=>u.email&&!sub.has(String(u.email).toLowerCase())).map(u=>u.name);
+  const yetU=salesList().filter(u=>u.email&&!sub.has(String(u.email).toLowerCase())),yet=yetU.map(u=>u.name);
+  /* 12/2 社長：まだ出していない人も、アプリの記録（チェックイン時刻など）を下書きで見られるように */
+  const draft=yetU.map(u=>{const a=npAuto(d,u.email,u.name);return `<div class="form" style="margin-bottom:10px;opacity:.92"><b style="font-size:16px">${esc(u.name||"")}</b> <span class="meta" style="color:#c75000">まだ提出していません（アプリの記録から自動）</span>
+  <details><summary class="meta" style="cursor:pointer">${d===today()?"今日":md(d)}の記録を見る</summary><div style="white-space:pre-wrap;font-size:14px;margin-top:4px">${esc(a||"記録なし")}</div></details></div>`}).join("");
   return head+`<div class="meta" style="margin-bottom:6px">提出 ${L.length}人${yet.length?" ・ まだ："+esc(yet.join("、")):""}</div>`+(L.map(x=>`<div class="form" style="margin-bottom:10px"><b style="font-size:17px">${esc(x.name||"")}</b> <span class="meta">提出 ${esc(fmtAt(x.at))}</span>
   ${x.memo?`<div style="margin:6px 0;padding:8px 10px;background:#fff8e1;border-radius:8px;white-space:pre-wrap">${esc(x.memo)}</div>`:""}
   <details ${L.length<=3?"open":""}><summary class="meta" style="cursor:pointer">今日の記録</summary><div style="white-space:pre-wrap;font-size:14px;margin-top:4px">${esc(x.auto||"")}</div></details>
   ${x.next?`<div class="meta" style="margin-top:6px">明日：</div><div style="white-space:pre-wrap;font-size:14px">${esc(x.next)}</div>`:""}
   ${(x.cm||[]).length?`<div class="log" style="margin-top:6px">${cms(x)}</div>`:""}
-  <div class="rbox" style="margin-top:6px"><textarea id="npc-${x._id}" rows="1" placeholder="コメントを書く"></textarea><button class="btn sm primary" type="button" onclick="npCm('${x._id}',this)">送る</button></div></div>`).join("")||'<div class="empty">この日の日報はまだありません</div>')}
+  <div class="rbox" style="margin-top:6px"><textarea id="npc-${x._id}" rows="1" placeholder="コメントを書く"></textarea><button class="btn sm primary" type="button" onclick="npCm('${x._id}',this)">送る</button></div></div>`).join("")||(draft?"":'<div class="empty">この日の日報はまだありません</div>'))+draft}
  const auto=npAuto(d,em,nm),r=mine||{};
  return head+(isJimu()||jimuMode()||d!==today()?"":pcBox())+(mine?`<div class="notice" style="margin-bottom:8px">✓ ${esc(fmtAt(mine.at))} に提出済み。直して「もう一度提出」もできます。</div>`:"")+
  `<div class="form"><b>今日の記録（アプリから自動）</b><div style="white-space:pre-wrap;font-size:14px;margin:6px 0;padding:8px 10px;background:var(--bg);border-radius:8px">${esc(auto)}</div>
@@ -4045,7 +4048,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w129";
+const APP_VER="w130";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
