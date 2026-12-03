@@ -464,13 +464,19 @@ let SAVE_N=0,SAVE_T=null;function saveInd(st){let el=$("#saveInd");if(!el){el=do
    同じ行への連続変更は1つにまとめ、最後の内容を順番どおりに保存。失敗は3回まで自動でやり直し、だめなら赤い帯で知らせる。
    新規作成・削除・取り込み・通知は、これまでどおり persist（完了を待つ）を使う。 ===== */
 const SQ={};
+/* 12/3 社長：電波が悪くても記録が消えないように、送信待ちを端末に保存（アプリを閉じても残る）。開いたら・30秒ごと・電波が戻ったら送り直す */
+const SQ_LS="kyotaku_sq_v1";
+function sqPersist(){try{const o={};Object.keys(SQ).forEach(k=>{const q=SQ[k];o[k]={table:q.table,row:q.row,seq:q.seq}});if(Object.keys(o).length)localStorage.setItem(SQ_LS,JSON.stringify(o));else localStorage.removeItem(SQ_LS)}catch(e){}}
+function sqRestore(){try{const o=JSON.parse(localStorage.getItem(SQ_LS)||"{}");let n=0;Object.keys(o).forEach(k=>{if(SQ[k])return;const q=o[k];SQ[k]={table:q.table,row:q.row,seq:q.seq||0,tries:0};const lr=Object.assign({},q.row);delete lr._mp;delete lr._mm;try{applyOp(q.table,lr)}catch(e){}n++});
+ if(n){sqKeys().forEach(k=>sqSend(k));toast("📶 送れていなかった記録 "+n+"件を送っています")}}catch(e){}}
+setInterval(()=>{if(MODE!=="live")return;sqKeys().forEach(k=>{const q=SQ[k];if(q&&!q.busy){q.fail=false;q.tries=0;sqSend(k)}})},30000);
 const sqKeys=()=>Object.keys(SQ);
 const sqFailN=()=>sqKeys().filter(k=>SQ[k].fail).length;
-function sqInd(){const busy=sqKeys().some(k=>!SQ[k].fail);if(busy)saveInd("busy");else if(!SAVE_N)saveInd(sqFailN()?"":"ok");
+function sqInd(){sqPersist();const busy=sqKeys().some(k=>!SQ[k].fail);if(busy)saveInd("busy");else if(!SAVE_N)saveInd(sqFailN()?"":"ok");
  let bar=document.getElementById("sqBar");const n=sqFailN();
  if(!n){if(bar)bar.remove();return}
  if(!bar){bar=document.createElement("div");bar.id="sqBar";bar.style.cssText="position:fixed;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 86px);z-index:9001;background:#b3261e;color:#fff;border-radius:12px;padding:10px 12px;display:flex;gap:8px;align-items:center;box-shadow:0 4px 14px rgba(0,0,0,.3)";document.body.appendChild(bar)}
- bar.innerHTML=`<div style="flex:1;font-size:14px"><b>⚠ 保存できていない変更 ${n}件</b><div style="font-size:12px;opacity:.9">電波の良い所で押してください。画面は変えたままです</div></div><button class="btn sm" type="button" onclick="sqRetry()">もう一度</button>`}
+ bar.innerHTML=`<div style="flex:1;font-size:14px"><b>📶 送信待ち ${n}件</b><div style="font-size:12px;opacity:.9">スマホに残してあります（アプリを閉じても消えません）。電波が戻ったら自動で送ります</div></div><button class="btn sm" type="button" onclick="sqRetry()">もう一度</button>`}
 function sqReapply(t,id){const k=t+":"+id,q=SQ[k];if(!q)return;const ex=(DB[t]||[]).find(x=>x.id===id);if(ex){const u=ex.updatedAt;Object.assign(ex,q.row);if(u!=null)ex.updatedAt=u}}
 async function sqSend(k){const q=SQ[k];if(!q||q.busy)return;q.busy=true;q.fail=false;sqInd();const seq=q.seq,t=q.table,row=Object.assign({},q.row);let again=false;
  try{if(MODE==="live"){const ex=(DB[t]||[]).find(x=>x.id===row.id),sr=toServer(t,row);if(ex&&ex.updatedAt!=null&&!sr._mp)sr._base=ex.updatedAt;
@@ -486,7 +492,7 @@ async function sqSend(k){const q=SQ[k];if(!q||q.busy)return;q.busy=true;q.fail=f
 function saveFast(ops,msg){ops.forEach(o=>{{const lr=Object.assign({},o.row);delete lr._mp;delete lr._mm;applyOp(o.table,lr)}const k=o.table+":"+o.row.id,q=SQ[k]||(SQ[k]={table:o.table,row:{},seq:0,tries:0}),mp0=q.row._mp;Object.assign(q.row,o.row);if(mp0&&o.row._mp)q.row._mp=Object.assign({},mp0,o.row._mp);q.seq++;q.tries=0;q.fail=false});
  if(MODE!=="live")save();buzz(30);if(msg)toast(msg);render();ops.forEach(o=>sqSend(o.table+":"+o.row.id));return true}
 window.sqRetry=()=>{sqKeys().forEach(k=>{const q=SQ[k];if(q.fail){q.fail=false;q.tries=0;sqSend(k)}})};
-window.addEventListener("beforeunload",e=>{if(sqKeys().length){e.preventDefault();e.returnValue="保存できていない変更があります"}});
+window.addEventListener("beforeunload",e=>{sqPersist()});
 window.addEventListener("online",()=>{if(sqFailN())sqRetry()});
 /* AIの処理中は、上の段の色を変えてアスポッピーが考え中の顔に（どの画面に移っても分かる） */
 let AI_N=0,AI_T0=0,AI_IV=null,AI_TX="";
@@ -528,9 +534,9 @@ async function onCredential(resp){S.loginMsg="確認中…";render();
 const BT={};const btS=x=>(x/1000).toFixed(1);
 async function boot(){BT.s=performance.now();const c=await cacheLoad();BT.c=performance.now();
  if(c){Object.assign(DB,c.db);USER=c.user;S.loading=false;S.bgLoad=true;fillSim();restoreLast();setTimeout(checkShared,300);
-  if(!DB.offices.some(o=>o.id===S.office))S.office=null;render();BT.r=performance.now()}
+  if(!DB.offices.some(o=>o.id===S.office))S.office=null;sqRestore();render();BT.r=performance.now()}
  else{S.loading=true;render()}
- try{const t0=performance.now();await loadAll();BT.l=performance.now();BT.net=BT.l-t0;S.loading=false;S.bgLoad=false;fillSim();cacheSave();
+ try{const t0=performance.now();await loadAll();BT.l=performance.now();BT.net=BT.l-t0;S.loading=false;S.bgLoad=false;sqRestore();sqKeys().forEach(k=>{const q=SQ[k];sqReapply(q.table,q.row.id);if(!(DB[q.table]||[]).some(x=>x.id===q.row.id)){const lr=Object.assign({},q.row);delete lr._mp;delete lr._mm;try{applyOp(q.table,lr)}catch(e){}}});fillSim();cacheSave();
   if(!c){restoreLast();setTimeout(checkShared,300)}
   if(!DB.offices.some(o=>o.id===S.office))S.office=null;
   if(!c||!editingNow())render();else{const sb=$("#syncBtn");if(sb)sb.textContent="↻"}}
@@ -880,7 +886,11 @@ window.lmDel=async(code,b)=>{const j=lmRows().find(x=>x.code===code);if(!j)retur
 window.lmMemo=async(code,b)=>{const j=lmRows().find(x=>x.code===code);if(!j)return;const v=await uiPrompt(lmName(j)+" 様のメモ（自由に書けます。空にすると消えます）",j.fm||"");if(v===null)return;
  lmKeepPop(code,b);lmSet(code,{fm:String(v).trim().slice(0,300),fmAt:today(),fmBy:USER?USER.name:"デモ"},b,"メモを保存しました")};
 const lmKeepPop=(code,b)=>{if(b&&b.closest&&b.closest(".leaflet-popup"))S.lmReopen=code};
-window.lmGive=(code,b)=>{const j=lmRows().find(x=>x.code===code);if(!j)return;lmKeepPop(code,b);lmSet(code,{k:j.k==="4"?"3":"2",calAt:today(),calBy:USER?USER.name:"デモ"},b,"📅 カレンダー済にしました")};
+/* 12/2 社長：カレンダー渡した＝チェックインにもする。家から離れた所（300m以上）なら確認してから（記録すると「離れた場所から」が付く） */
+window.lmGive=async(code,b)=>{const j=lmRows().find(x=>x.code===code);if(!j)return;const d=lmDist(j),far=d!=null&&d>300;
+ if(far&&!await uiConfirm("⚠ "+lmName(j)+" 様の家から離れた場所です（約"+(d>=1000?(d/1000).toFixed(1)+"km":Math.round(d)+"m")+"）。\nできるだけ現地で押してね。\n\nそれでも記録しますか？（「離れた場所から」と残ります）"))return;
+ lmKeepPop(code,b);if(!ckToday(code)){const away=d==null||d>CK_NEAR;saveFast([{table:"caselog",row:{id:newId("ck"),case:"m:"+code,kind:"利用者訪問",text:JSON.stringify({away:away?1:0,d:d==null?"":Math.round(d),cal:1}),rec:"",by:myId(),byName:USER?USER.name:"デモ",at:new Date().toISOString()}}])}
+ lmSet(code,{k:j.k==="4"?"3":"2",calAt:today(),calBy:USER?USER.name:"デモ"},b,"📅 カレンダー済にしました"+(ckToday(code)?"（チェックインも記録）":""))};
 window.lmUndo=(code,b)=>{const j=lmRows().find(x=>x.code===code);if(!j)return;lmKeepPop(code,b);lmSet(code,{k:j.k==="3"?"4":"",calAt:"",calBy:""},b,"カレンダーをまだに戻しました")};
 window.lmInsp=(code,b)=>(lmKeepPop(code,b),lmSet(code,{ins:today(),insBy:USER?USER.name:"デモ"},b,"🔧 点検した日を入れました"));
 window.lmDocDone=(code,b)=>{const j=lmRows().find(x=>x.code===code);if(!j)return;lmSet(code,{k:j.k==="3"?"2":j.k==="4"?"":j.k,docAt:today()},b,"書類・用事を済にしました")};
@@ -905,7 +915,7 @@ const pcIc=t=>(PC_T.find(x=>x[0]===t)||["","✏"])[1];
 const pcLbl=t=>PC_T.some(x=>x[0]===t)?pcIc(t):"✏"+t;
 const pcFreeTypes=()=>[...new Set(pcVisits().map(v=>v.t).concat(pcPlaces().map(p=>p.t)).filter(t=>t&&!PC_T.some(x=>x[0]===t)))];
 const pcPlaces=()=>(DB.caselog||[]).filter(l=>l.kind==="場所"&&l.state!=="削除").map(l=>{let j={};try{j=JSON.parse(l.text||"{}")}catch(e){}return Object.assign({id:l.id},j)}).filter(x=>x.nm);
-const pcVisits=d=>(DB.caselog||[]).filter(l=>l.kind==="場所訪問"&&l.state!=="削除"&&(!d||(l.at&&new Date(l.at).toLocaleDateString("sv-SE")===d))).map(l=>{let j={};try{j=JSON.parse(l.text||"{}")}catch(e){}return Object.assign({by:l.by,byName:l.byName,at:l.at,id:l.id},j)});
+const pcVisits=d=>(DB.caselog||[]).filter(l=>l.kind==="場所訪問"&&l.state!=="削除"&&(!d||(l.at&&new Date(l.at).toLocaleDateString("sv-SE")===d))).map(l=>{let j={};try{j=JSON.parse(l.text||"{}")}catch(e){}return Object.assign({by:l.by,byName:l.byName,at:l.at,id:l.id,updatedAt:l.updatedAt},j)});
 const pcNear=()=>{if(!S.pos)return null;const done=new Set(pcVisits(today()).filter(v=>String(v.by||"").toLowerCase()===String(myId()).toLowerCase()).map(v=>v.nm));
  return pcPlaces().filter(p=>p.lat!=null&&!done.has(p.nm)&&!(S.pcSkip||[]).includes(p.id)).map(p=>({p,d:dist(S.pos.lat,S.pos.lng,+p.lat,+p.lng)})).filter(x=>x.d<=150).sort((a,b)=>a.d-b.d)[0]||null};
 /* 11/26 社長：かんたんなタスク（案件にしない用事）。caselog kind=ちょいタスク, text=JSON{t,due,where}, state="済" で完了 */
@@ -2410,7 +2420,7 @@ function rtLedger(){const rs=rtList(),st=rtStaffs();
  ${rs.slice(0,S.rtAll?5000:300).map(r=>{const a=rtAlerts(r);const dd=dmDay(r);return `<tr onclick="S.rtOpen='${r.id}';render()" style="${rtStop(r)?"opacity:.5;background:#f2f2f2":dd>=7?"background:#ffebee":dd>=5?"background:#fff3e0":""}"><td class="num">${dmTag(r)?dmTag(r)+"<br>":""}${rtStop(r)?`<span class="ac o">${esc(r.jflag)}</span> `:""}${esc(isD(r.deliv)?r.deliv.slice(2).replace(/-/g,"/"):r.deliv||"")}</td><td><b>${esc(r.cname||"")}</b></td><td>${esc(r.item||"")}${(t=>t?`<div style="font-size:11px;color:#00838f;white-space:nowrap" title="${esc(tagLine(r.id))}">🏷 ${esc(t.md||t.nm||"タグ済")}</div>`:"")(tagOf(r.id))}</td><td style="max-width:150px;overflow:hidden;text-overflow:ellipsis" title="${esc(r.officeName||"")}">${esc(String(r.officeName||"").replace(/居宅介護支援事業所|居宅介護支援センター|介護支援センター|ケアプランセンター/g,"").trim()||r.officeName||"")}</td><td>${esc(r.staff||"")}</td><td>${rtProgHtml(r)}</td><td>${rtLateHtml(r)||rtWarn(a)}</td></tr>`}).join("")}
  </tbody></table></div>${rs.length>300&&!S.rtAll?`<button class="btn sm" type="button" style="margin-top:6px" onclick="S.rtAll=true;render()">すべて表示（${rs.length}件）</button>`:""}`}
 const RT_FIELDS=[["deliv","納品日","date"],["input","ケアレンツ入力","sel:有,―,ロング,入院中,申請中,新規申請中,無し"],["start","レンタル開始","date"],["jflag","実費・中止","sel:,実費,中止,デモ解約,再選定,済,保留"],["cname","利用者","text"],["item","品目","sel:ベット,ベット付属,車椅子,車付属,歩行器,手すり,杖,スロープ,床ずれ予防,体位変換,徘徊,リフト,吸引器"],["officeName","居宅","office"],["cmName","担当CM","text"],["staff","担当営業","staff"],["kubun","区分","sel:新規,追加,交換,実費,切り替え,ﾒﾝﾃ交換,再新規,―"]];
-const RT_TG=[["報告書",[["rp_print","印刷"],["rp_sub","提出"]],[["rp_send","持出・FAX","sel:,ＦＡＸ,FAX予定分,ﾃﾞﾓ中FAX,予定分,提供表,メール,CM渡済,営業持出"],["rp_date","提出日","date"]]],
+const RT_TG=[["報告書",[["rp_print","印刷"],["rp_sub","提出"]],[["rp_send","持出・FAX","sel:,ＦＡＸ,デモFAX,FAX予定分,ﾃﾞﾓ中FAX,予定分,提供表,メール,CM渡済,営業持出"],["rp_date","提出日","date"]]],
  ["契約書",[["ct_print","印刷"],["ct_doc","契約書"],["ct_check","確認ｼｰﾄ"],["ct_imp","重要事項"]],[["ct_done","済み","sel:,完了,途中,契約のみ,至急,保留"]]],
  ["引落",[["db_hand","お渡し"],["db_col","回収"],["db_send","発送"],["db_ok","受理"]],[["db_way","方法","sel:,口座有,NICOS,ゆうちょ,集金,生保,リトレス,要手続,―"]]],
  ["その他",[],[["note2","注意事項","sel:,計画書済,承諾済,作成済"],["memo","左のメモ","text"],["biko","備考","text"]]]];
@@ -2586,7 +2596,7 @@ function dkJimuBox(){const L=(DB.caselog||[]).filter(l=>l.kind==="デモ確認"&
  ${L.map(({k,r})=>`<div style="display:flex;gap:8px;align-items:center;padding:5px 0;border-top:1px solid #f1b5ae;flex-wrap:wrap"><b>${esc(k.nm)} 様</b><span class="meta">${esc(k.item||"")}・${esc(k.ansBy||"")}さん・${esc(fmtAt(k.ansAt))}</span><button class="btn sm" type="button" style="margin-left:auto" onclick="S.view='jimu';S.jt='ledger';S.rtOpen='${r.id}';render();scrollTo(0,0)">台帳を開く</button></div>`).join("")}</div>`}
 function rfStepRow(r,k,i){const st=RF_STEPS[k],on=st.done(r),sub=st.sub(r);let extra="";
  if(k==="demo")extra=rtLab("納品日",rtDt(r,"deliv"))+rtLab("ケアレンツ入力",rtSel(r,"input",rtOpts("input")));
- if(k==="send")extra=`<select class="sim" onchange="rtPut('${r.id}',{rp_send:this.value})">${["","ＦＡＸ","メール","CM渡済","営業持出","提供表"].concat(r.rp_send&&!["ＦＡＸ","メール","CM渡済","営業持出","提供表"].includes(r.rp_send)?[r.rp_send]:[]).map(o=>`<option value="${o}" ${o===(r.rp_send||"")?"selected":""}>${o||"送り方"}</option>`).join("")}</select>`;
+ if(k==="send")extra=`<select class="sim" onchange="rtPut('${r.id}',{rp_send:this.value})">${["","ＦＡＸ","デモFAX","メール","CM渡済","営業持出","提供表"].concat(r.rp_send&&!["ＦＡＸ","デモFAX","メール","CM渡済","営業持出","提供表"].includes(r.rp_send)?[r.rp_send]:[]).map(o=>`<option value="${o}" ${o===(r.rp_send||"")?"selected":""}>${o||"送り方"}</option>`).join("")}</select>`;
  if(k==="send")extra+=rtLab("提出日",rtDt(r,"rp_date"))+rtTb(r,"rp_print","印刷");
  if(k==="ct_doc"){const cs=rtCtStage(r),ml=rtCtMail(r),B=(n,ic,l,on)=>`<button type="button" class="${on?"on":""}" style="padding:4px 8px" onclick="rtCtSet('${r.id}',${n})">${ic} ${l}</button>`;
   extra=cs?`<div class="seg">${B(1,RT_CTS[1][0],RT_CTS[1][1],cs===1)}${B(2,RT_CTS[2][0],RT_CTS[2][1],cs===2&&!ml)}${B(3,RT_CTS[3][0],RT_CTS[3][1],cs===3)}${B(5,"📮","郵送",ml)}${B(4,"✓",ml?"返信あり":"回収",cs===4)}</div>${ml?`<span class="status st-alert" style="font-size:14px">📮 返信待ち${rtCtISO(r)?"（"+daysFrom(rtCtISO(r))+"日目）":""}</span><button class="btn sm primary" type="button" onclick="rtCtSet('${r.id}',4)">✓ 返信あり</button>`:cs<4?`<span class="status st-alert ${cs<3?"blink":""}" style="font-size:14px">${RT_CTS[cs][2]}${cs===3&&rtCtDays(r)!=null?"（"+rtCtDays(r)+"日目）":""}</span>`:""}${cs===3?rtLab("行く人",`<select class="sim" onchange="rtCtGo('${r.id}',this.value)">${(L=>L.includes(rtCtGoer(r))?L:L.concat([rtCtGoer(r)]))(rtGoers()).filter(Boolean).map(n=>`<option ${n===rtCtGoer(r)?"selected":""}>${esc(n)}</option>`).join("")}</select>${rtCtStaff(r)&&rtCtGoer(r)!==rtCtStaff(r)?`<span class="meta">（担当 ${esc(rtCtStaff(r))}）</span>`:""}`):""}`:`<span class="meta">「借りる」になると印刷待ちから始まります</span>`}
@@ -3877,6 +3887,8 @@ function viewTodo(){markRead("sales");const t=today(),list=schedMine(),open=list
 const npKey=(d,em)=>"dr"+String(d).replace(/-/g,"")+"_"+String(em||"").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,40);
 const npAll=d=>(DB.caselog||[]).filter(l=>l.kind==="日報"&&l.state!=="削除"&&(!d||l.case==="d:"+d)).map(l=>{try{return Object.assign(JSON.parse(l.text||"{}"),{_id:l.id})}catch(e){return null}}).filter(Boolean);
 const npGet=(d,em)=>npAll(d).find(x=>String(x.email||"").toLowerCase()===String(em||"").toLowerCase())||null;
+/* 12/3 社長だけ：押した時刻とサーバーに届いた時刻が5分以上ずれた記録に「届いた時刻」を出す（電波が悪かったかの確認用） */
+const npSent=r=>{if(!canAdmin()||!r||!r.updatedAt||!r.at)return "";const a=new Date(r.at),u=new Date(r.updatedAt);if(!(u-a>5*60000))return "";return "（📶 "+(u.toLocaleDateString("sv-SE")!==a.toLocaleDateString("sv-SE")?md(u.toLocaleDateString("sv-SE"))+" ":"")+u.toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})+"に届いた）"};
 function npAuto(d,em,nm){const me=String(em||"").toLowerCase(),mine=x=>String(x||"").toLowerCase()===me,offN=id=>{const o=DB.offices.find(x=>x.id===id);return o?o.name:""};
  const day=x=>String(x||"").slice(0,10)===d||(x&&new Date(x).toLocaleDateString("sv-SE")===d);
  const vis=(DB.visits||[]).filter(v=>mine(v.staff)&&day(v.at)).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
@@ -3884,15 +3896,31 @@ function npAuto(d,em,nm){const me=String(em||"").toLowerCase(),mine=x=>String(x|
  const sd=(DB.sched||[]).filter(x=>(mine(x.email)||MODE==="demo")&&x.state==="済"&&day(x.doneAt||x.date)&&x.date<=d);
  const tg=(DB.caselog||[]).filter(l=>l.kind==="タグ"&&mine(l.by)&&day(l.at)).length;
  const L=[];
- if(vis.length)L.push("■ 訪問 "+[...new Set(vis.map(v=>offN(v.office)).filter(Boolean))].length+"件\n"+vis.map(v=>"・"+new Date(v.at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})+" "+offN(v.office)+(v.away==="1"?"（離れた場所から）":"")).join("\n"));
+ if(vis.length)L.push("■ 訪問 "+[...new Set(vis.map(v=>offN(v.office)).filter(Boolean))].length+"件\n"+vis.map(v=>"・"+new Date(v.at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})+" "+offN(v.office)+(v.away==="1"?"（離れた場所から）":"")+npSent(v)).join("\n"));
  if(recs.length)L.push("■ 面談・電話 "+recs.length+"件\n"+recs.map(r=>"・"+(r.kind==="電話"?"📞":r.kind==="メモ"?"📝":"🗣")+" "+offN(r.office)+(r.party==="利用者"?"（"+recCliLabel(r)+"）":"")+"："+firstLine(r.text).slice(0,60)).join("\n"));
  const cks=(DB.caselog||[]).filter(l=>l.kind==="利用者訪問"&&l.state!=="削除"&&mine(l.by)&&day(l.at)).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
- if(cks.length)L.push("■ 訪問した利用者 "+cks.length+"件\n"+cks.map(l=>{const j=lmRows().find(x=>"m:"+x.code===l.case);let t={};try{t=JSON.parse(l.text||"{}")}catch(e){}return "・"+new Date(l.at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})+" "+(j?lmName(j)+" 様":"利用者")+(t.away?"（離れた場所から）":"")}).join("\n"));
+ if(cks.length)L.push("■ 訪問した利用者 "+cks.length+"件\n"+cks.map(l=>{const j=lmRows().find(x=>"m:"+x.code===l.case);let t={};try{t=JSON.parse(l.text||"{}")}catch(e){}return "・"+new Date(l.at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})+" "+(j?lmName(j)+" 様":"利用者")+(t.cal?"（📅カレンダー）":"")+(t.away?"（離れた場所から）":"")+npSent(l)}).join("\n"));
  const pcs=pcVisits(d).filter(v=>mine(v.by)).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
- if(pcs.length)L.push("■ ほかの場所 "+pcs.length+"件\n"+pcs.map(v=>"・"+new Date(v.at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})+" "+pcLbl(v.t)+" "+v.nm+(v.away?"（離れた場所から）":"")+(v.memo?"："+firstLine(v.memo).slice(0,60):"")).join("\n"));
+ if(pcs.length)L.push("■ ほかの場所 "+pcs.length+"件\n"+pcs.map(v=>"・"+new Date(v.at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})+" "+pcLbl(v.t)+" "+v.nm+(v.away?"（離れた場所から）":"")+npSent(v)+(v.memo?"："+firstLine(v.memo).slice(0,60):"")).join("\n"));
  if(sd.length)L.push("■ 済ませた予定 "+sd.length+"件\n"+sd.map(x=>"・"+(x.time?x.time+" ":"")+String(x.text||x.kind||"").slice(0,50)).join("\n"));
  if(tg)L.push("■ タグ読み取り "+tg+"件");
  return L.join("\n\n")||"（この日のアプリの記録はありません）"}
+/* 12/3 社長：日報（社長の「全員の」だけ）に 8:00〜19:00 の1日の線。チェックインを時刻の位置に点で置き、1時間以上空いた所を色で見せる */
+function npEvents(d,em,nm){const me=String(em||"").toLowerCase(),mine=x=>String(x||"").toLowerCase()===me,day=x=>x&&new Date(x).toLocaleDateString("sv-SE")===d,E=[],offN=id=>{const o=DB.offices.find(x=>x.id===id);return o?o.name:""};
+ (DB.visits||[]).filter(v=>mine(v.staff)&&day(v.at)).forEach(v=>E.push({at:v.at,c:"#1565c0",t:"居宅 "+offN(v.office)}));
+ (DB.caselog||[]).filter(l=>l.kind==="利用者訪問"&&l.state!=="削除"&&mine(l.by)&&day(l.at)).forEach(l=>{const j=lmRows().find(x=>"m:"+x.code===l.case);E.push({at:l.at,c:"#ef6c00",t:(j?lmName(j)+" 様":"利用者")})});
+ pcVisits(d).filter(v=>mine(v.by)).forEach(v=>E.push({at:v.at,c:"#6a1b9a",t:pcLbl(v.t)+" "+v.nm}));
+ return E.map(e=>Object.assign(e,{m:(x=>x.getHours()*60+x.getMinutes())(new Date(e.at))})).sort((a,b)=>a.m-b.m)}
+function npLine(d,em,nm){const E=npEvents(d,em,nm),S0=480,S1=1140,W=S1-S0,pct=m=>Math.max(0,Math.min(100,(m-S0)/W*100)),hm=m=>Math.floor(m/60)+":"+String(m%60).padStart(2,"0");
+ const pts=[S0].concat(E.map(e=>e.m).filter(m=>m>=S0&&m<=S1)).concat([d===today()?Math.min(S1,(x=>x.getHours()*60+x.getMinutes())(new Date())):S1]);
+ let gaps="";for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1];if(b-a>=60)gaps+=`<div title="${hm(a)}〜${hm(b)} 記録なし" onclick="toast(this.title)" style="position:absolute;top:0;bottom:0;left:${pct(a)}%;width:${pct(b)-pct(a)}%;background:repeating-linear-gradient(45deg,#ffcdd2,#ffcdd2 4px,#ffebee 4px,#ffebee 8px)"></div>`}
+ let grid="";for(let h=9;h<19;h++)grid+=`<div style="position:absolute;top:0;bottom:0;left:${pct(h*60)}%;border-left:1px solid ${h===12?"#bbb":"#e3e3e3"}"></div>`;
+ const dots=E.map(e=>`<div title="${hm(e.m)} ${esc(e.t)}" onclick="toast(this.title)" style="cursor:pointer;position:absolute;top:50%;left:${pct(e.m)}%;width:11px;height:11px;margin:-6px 0 0 -6px;border-radius:50%;background:${e.c};border:2px solid #fff;box-shadow:0 0 0 1px ${e.c}"></div>`).join("");
+ return `<div style="position:relative;height:26px;background:#f7faf9;border:1px solid var(--line);border-radius:6px;overflow:hidden">${gaps}${grid}${dots}</div>`}
+function npLineBox(d,users){const ax=[8,10,12,14,16,18].map(h=>`<span style="position:absolute;left:${(h*60-480)/660*100}%;transform:translateX(-50%)">${h}</span>`).join("");
+ return `<div class="form" style="margin-bottom:10px"><b>🕘 1日の動き（8:00〜19:00）</b> <span class="meta">点＝チェックイン（<span style="color:#ef6c00">●利用者</span> <span style="color:#1565c0">●居宅</span> <span style="color:#6a1b9a">●ほかの場所</span>）・<span style="background:#ffcdd2;padding:0 4px">斜線</span>＝1時間以上記録なし。点を押すと時刻と行き先</span>
+ <div style="display:grid;grid-template-columns:72px 1fr;gap:6px 8px;align-items:center;margin-top:8px"><div></div><div class="meta" style="position:relative;height:14px;font-size:11px">${ax}</div>
+ ${users.map(u=>`<div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(stUni(u.name))}</div>${npLine(d,u.email,u.name)}`).join("")}</div></div>`}
 function npNext(d,em){const t=new Date(d);t.setDate(t.getDate()+1);const n=t.toLocaleDateString("sv-SE"),me=String(em||"").toLowerCase();
  return (DB.sched||[]).filter(x=>(String(x.email||"").toLowerCase()===me||MODE==="demo")&&x.date===n&&x.state!=="済"&&x.state!=="削除").sort((a,b)=>String(a.time||"").localeCompare(String(b.time||""))).map(x=>"・"+(x.time?x.time+" ":"")+String(x.text||x.kind||"").slice(0,50)).join("\n")}
 /* 11/20 社長：配布物の表（社長だけ）。居宅ごとに「どの担当が・何を・何部・いつ」渡したか。前の配布物と比べて来年の予定に使う */
@@ -3931,7 +3959,7 @@ function viewNippo(){if(!npOn()){S.view="sched";return viewSched()}if(S.npAll===
   /* 12/2 社長：まだ出していない人も、アプリの記録（チェックイン時刻など）を下書きで見られるように */
   const draft=yetU.map(u=>{const a=npAuto(d,u.email,u.name);return `<div class="form" style="margin-bottom:10px;opacity:.92"><b style="font-size:16px">${esc(u.name||"")}</b> <span class="meta" style="color:#c75000">まだ提出していません（アプリの記録から自動）</span>
   <details><summary class="meta" style="cursor:pointer">${d===today()?"今日":md(d)}の記録を見る</summary><div style="white-space:pre-wrap;font-size:14px;margin-top:4px">${esc(a||"記録なし")}</div></details></div>`}).join("");
-  return head+`<div class="meta" style="margin-bottom:6px">提出 ${L.length}人${yet.length?" ・ まだ："+esc(yet.join("、")):""}</div>`+(L.map(x=>`<div class="form" style="margin-bottom:10px"><b style="font-size:17px">${esc(x.name||"")}</b> <span class="meta">提出 ${esc(fmtAt(x.at))}</span>
+  return head+`<div class="meta" style="margin-bottom:6px">提出 ${L.length}人${yet.length?" ・ まだ："+esc(yet.join("、")):""}</div>`+npLineBox(d,salesList().filter(u=>u.email))+(L.map(x=>`<div class="form" style="margin-bottom:10px"><b style="font-size:17px">${esc(x.name||"")}</b> <span class="meta">提出 ${esc(fmtAt(x.at))}</span>
   ${x.memo?`<div style="margin:6px 0;padding:8px 10px;background:#fff8e1;border-radius:8px;white-space:pre-wrap">${esc(x.memo)}</div>`:""}
   <details ${L.length<=3?"open":""}><summary class="meta" style="cursor:pointer">今日の記録</summary><div style="white-space:pre-wrap;font-size:14px;margin-top:4px">${esc(x.auto||"")}</div></details>
   ${x.next?`<div class="meta" style="margin-top:6px">明日：</div><div style="white-space:pre-wrap;font-size:14px">${esc(x.next)}</div>`:""}
@@ -4048,7 +4076,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w130";
+const APP_VER="w131";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
