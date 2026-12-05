@@ -65,3 +65,11 @@
 - npSent：社長だけ、at と updatedAt が5分以上ずれた記録に「📶 HH:MMに届いた」
 - lmGive：カレンダー渡した時にチェックインも（text.cal=1）。300m以上離れていたら確認
 - 送り方に「デモFAX」
+
+## w132 (12/3)
+- 電話ボタンに「自宅」「連絡先」、地図の✏直すに📞電話メモ(tm)
+
+## w133 (12/6) 福祉用具デモ（yougu-demo）と連携
+- GAS v37：route_ 'demo'（demoLoans_、UrlFetchでデモGAS ?action=list、5分キャッシュ、RO扱い）、doGet a=csearch（合言葉=デモと同じ、csearch_は code/name/town/kana/office/cm/staff のみ）。demoCfg_ はScript Properties DEMO_URL/DEMO_TOKEN（無ければ既定値）
+- アプリ：demoLoad（起動後・10分ごと）、demoFor(j) で貸出先の名前→利用者、吹き出し札「🧪 デモ貸出」、詳細に貸出内容
+- yougu-demo側：貸出先に営業ナビの候補（kyPick lDest/bDest）、担当営業を自動選択

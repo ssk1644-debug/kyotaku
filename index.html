@@ -536,7 +536,7 @@ async function boot(){BT.s=performance.now();const c=await cacheLoad();BT.c=perf
  if(c){Object.assign(DB,c.db);USER=c.user;S.loading=false;S.bgLoad=true;fillSim();restoreLast();setTimeout(checkShared,300);
   if(!DB.offices.some(o=>o.id===S.office))S.office=null;sqRestore();render();BT.r=performance.now()}
  else{S.loading=true;render()}
- try{const t0=performance.now();await loadAll();BT.l=performance.now();BT.net=BT.l-t0;S.loading=false;S.bgLoad=false;sqRestore();sqKeys().forEach(k=>{const q=SQ[k];sqReapply(q.table,q.row.id);if(!(DB[q.table]||[]).some(x=>x.id===q.row.id)){const lr=Object.assign({},q.row);delete lr._mp;delete lr._mm;try{applyOp(q.table,lr)}catch(e){}}});fillSim();cacheSave();
+ try{const t0=performance.now();await loadAll();BT.l=performance.now();BT.net=BT.l-t0;S.loading=false;S.bgLoad=false;setTimeout(demoLoad,1500);sqRestore();sqKeys().forEach(k=>{const q=SQ[k];sqReapply(q.table,q.row.id);if(!(DB[q.table]||[]).some(x=>x.id===q.row.id)){const lr=Object.assign({},q.row);delete lr._mp;delete lr._mm;try{applyOp(q.table,lr)}catch(e){}}});fillSim();cacheSave();
   if(!c){restoreLast();setTimeout(checkShared,300)}
   if(!DB.offices.some(o=>o.id===S.office))S.office=null;
   if(!c||!editingNow())render();else{const sb=$("#syncBtn");if(sb)sb.textContent="↻"}}
@@ -846,6 +846,15 @@ function lmCtTodo(j){const R=lmRent(j);return R&&R.all.some(rtCtOut)?["契約書
 /* 11/18 社長：吹き出しの右側に「今の状況」の札（契約書・担当者会議/予定・用事・タスクカード・デモ・レンタル・注意・備考） */
 function lmNextSk(j){const u=lmClient(j.code);if(!u)return [];const k=clNameKey(u),t=today(),o=clOffice(u);
  return (DB.sched||[]).filter(s=>s.state!=="済"&&s.state!=="削除"&&(!s.date||s.date>=t)&&(x=>(k.full.length>=3&&x.includes(k.full))||(k.sur.length>=2&&x.includes(k.sur+"様")&&(!s.office||s.office===o)))(pnorm(s.text))).sort((a,b)=>String(a.date||"9").localeCompare(String(b.date||"9")))}
+/* 12/6 社長：福祉用具デモ（yougu-demo）の貸出中を、営業ナビのサーバー経由で読む（10分ごと）。貸出先の名前で利用者に結びつける */
+let DEMO=null;
+async function demoLoad(){if(MODE!=="live")return;try{DEMO=await api("demo",{});if(S.view==="umap"||S.lmDet)render()}catch(e){}}
+setInterval(()=>{if(MODE==="live"&&USER)demoLoad()},600000);
+const dmN=s=>String(s||"").normalize("NFKC").replace(/[\s　]/g,"");
+function demoFor(j){if(!DEMO||!DEMO.items)return [];const u=lmClient(j.code),nm=dmN(String(u&&u.name||lmName(j)).replace(/様$/,"")),town=dmN(u&&u.town||"");const full=town&&nm.startsWith(town)?nm.slice(town.length):nm;if(full.length<2)return [];
+ const sur=String((u&&u.name)||"").replace(/様$/,"").trim().split(/[\s　]+/).filter(Boolean),sn=sur.length>1&&!/町|丁目/.test(sur[0])?dmN(sur[0]):(sur.length>2?dmN(sur[1]):"");
+ return DEMO.items.filter(x=>{const d=dmN(x.dest);return d&&(d.includes(full)||(sn.length>=2&&d.includes(sn+"様")))})}
+const demoLine=x=>`🧪 ${esc(x.name||"")}${x.no?" "+esc(x.no):""}${x.st==="貸出中"?`（${x.from?esc(md(String(x.from).slice(0,10)))+"〜":""}${x.due?"返却 "+esc(md(String(x.due).slice(0,10))):""}${x.staff?"・"+esc(x.staff):""}）`:"（予約 "+esc(x.resv||"")+"）"}`;
 function lmTagsHtml(j){if(j.gone)return "";const T=[],u=lmClient(j.code),R=lmRent(j);
  const chip=(t,bg,on)=>`<span ${on?`onclick="${on}" `:""}style="display:inline-block;background:${bg};color:#fff;border-radius:8px;padding:3px 8px;font-size:12px;font-weight:700;margin:0 0 4px;white-space:normal;max-width:100%;overflow:hidden;text-overflow:ellipsis;${on?"cursor:pointer;text-decoration:underline":""}">${t}</span>`;
  if(lmCtTodo(j).length)T.push(chip("📄 契約書あり","#8e44ad"));
@@ -853,6 +862,7 @@ function lmTagsHtml(j){if(j.gone)return "";const T=[],u=lmClient(j.code),R=lmRen
  const er=lmEr(j);if(er.length)T.push(chip("📋 用事 "+er.length+"件","#e67e22"));
  if(u)(DB.cases||[]).filter(c=>cLive(c)&&!cDone(c)&&c.client===u.id).slice(0,2).forEach(c=>T.push(chip("🗂 "+esc(cTopic(c).slice(0,10)),"#1565c0",`caseOpen('${c.id}')`)));
  if(R&&R.demo.length)T.push(chip("🏷 デモ中 "+R.demo.length,"#00838f"));
+ {const D=demoFor(j);if(D.length)T.push(chip("🧪 デモ貸出 "+D.length+"台","#00897b",`lmDetOpen('${j.code}')`))}
  if(R&&R.on.length)T.push(chip("📦 レンタル "+R.on.length+"品","#607d8b"));
  if(j.pk)T.push(`<div style="font-size:12px;color:#555;background:#f3f3f3;border-radius:6px;padding:3px 6px;text-align:left;margin-top:2px">🅿 ${esc(String(j.pk).slice(0,24))}</div>`);
  return T.length?`<div style="flex:0 0 auto;max-width:42%;display:flex;flex-direction:column;align-items:flex-end;margin-top:16px">${T.join("")}</div>`:""}
@@ -1002,10 +1012,11 @@ function lmEdHtml(j){const can=lmCanSt(),cur=lmStaff(j),sts=[...new Set(lmStaffs
  <label>📝 備考1（ピンの横に出る短いメモ）<input id="le-c" value="${esc(j.c||"")}"></label>
  <label>📝 備考2（詳しいメモ）<textarea id="le-b2" rows="2">${esc(j.b2||"")}</textarea></label>
  <label>⚠ 注意事項<input id="le-n" value="${esc(j.n||"")}"></label>
+ <label>📞 電話メモ（誰の電話か・かけ方の注意）<input id="le-tm" value="${esc(j.tm||"")}" placeholder="例：連絡先＝次女（いつも仕事中）・本人には電話しない"></label>
  <label>🅿 駐車場<input id="le-pk" value="${esc(j.pk||"")}" placeholder="例：裏の空き地に停める"></label>
  <div style="display:flex;gap:6px;margin-top:6px"><button class="btn primary" type="button" onclick="lmEdSave('${j.code}',this)">保存</button><button class="btn" type="button" onclick="S.lmEd=false;render()">やめる</button></div>
  ${can?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;padding-top:8px;border-top:1px dashed var(--line)">${j.gone?"":`<button class="btn" type="button" onclick="uiConfirm('利用終了にします（グレー表示、'+GONE_DAYS+'日後に地図から消えます）').then(ok=>{if(ok)lmSet('${j.code}',{gone:today(),goneBy:USER?USER.name:'デモ',pri:'',er:[]},this,'利用終了にしました')})">利用終了にする</button>`}<button class="btn" type="button" style="color:var(--alert);border-color:var(--alert)" onclick="lmDel('${j.code}',this)">🗑 地図から消す</button><span class="meta">事務・管理者だけ</span></div>`:""}</div>`}
-window.lmEdSave=(code,b)=>{const v=id=>String(($("#"+id)||{}).value||"").trim();const j=lmRows().find(x=>x.code===code)||{};const p={k:v("le-k"),c:v("le-c"),b2:v("le-b2"),n:v("le-n"),pk:v("le-pk"),edAt:today(),edBy:USER?USER.name:"デモ"};
+window.lmEdSave=(code,b)=>{const v=id=>String(($("#"+id)||{}).value||"").trim();const j=lmRows().find(x=>x.code===code)||{};const p={k:v("le-k"),c:v("le-c"),b2:v("le-b2"),n:v("le-n"),pk:v("le-pk"),tm:v("le-tm"),edAt:today(),edBy:USER?USER.name:"デモ"};
  if(lmCanSt()){const st=v("le-st");if(st&&st!==lmStaff(j)){p.st=st;p.stFix=1}}S.lmEd=false;lmSet(code,p,b,"保存しました")};
 /* 居宅の用事・訪問の印（caselog kind=居宅用事、id="lo"+居宅id、case="o:"+居宅id） */
 function loAll(){const m={};(DB.caselog||[]).forEach(l=>{if(l.kind!=="居宅用事"||l.state==="削除")return;let j={};try{j=JSON.parse(l.text||"{}")}catch(e){}m[String(l.case||"").slice(2)]=j});return m}
@@ -1223,11 +1234,11 @@ window.lmGo=code=>{const j=lmRows().find(x=>x.code===code);if(!j)return;if(j.lat
 window.lmNoteT=()=>{S.lmHideNote=!S.lmHideNote;try{localStorage.setItem("kyotaku-lm-hidenote",S.lmHideNote?"1":"")}catch(e){}render()};
 try{S.lmHideNote=localStorage.getItem("kyotaku-lm-hidenote")==="1"}catch(e){}
 function lmDetHtml(){if(!S.lmDet)return "";const j=lmRows().find(x=>x.code===S.lmDet);if(!j){S.lmDet=null;return ""}const u=lmClient(j.code)||{},A=lmAlerts(j);
- const tel=t=>String(t||"").trim()&&String(t).trim()!=="0"?`<a class="btn sm" style="padding:4px 10px" href="tel:${esc(String(t).replace(/[^\d+]/g,""))}">📞 ${esc(t)}</a>`:"";
+ const tel=(t,lb)=>String(t||"").trim()&&String(t).trim()!=="0"?`<a class="btn sm" style="padding:4px 10px" href="tel:${esc(String(t).replace(/[^\d+]/g,""))}">📞 <b>${lb}</b> ${esc(t)}</a>`:"";   /* 12/3 社長：誰の電話か分かるように「自宅」「連絡先」 */
  const row=(k,v)=>v?`<dt>${k}</dt><dd style="white-space:pre-wrap">${v}</dd>`:"";const o=u.office?DB.offices.find(x=>x.id===u.office):null;
  return `<div class="full" role="dialog" aria-modal="true" style="z-index:70"><div class="full-in"><div class="full-bar"><button class="btn" type="button" onclick="S.lmDet=null;render()">← 地図に戻る</button></div>
  <div class="form"><h2 style="font-size:22px;margin:0">${esc(lmName(j))} 様</h2><div class="meta">${esc(u.kana||"")}${u.lv?" ・ "+esc(u.lv):""} ・ 担当 ${esc(lmStaff(j))} ${lmStateTag(j)}</div>
- <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${tel(u.tel)}${tel(u.tel2)}${j.lat!=null?`<button class="btn sm" type="button" style="padding:4px 10px" onclick="S.lmDet=null;lmGo('${j.code}')">🗺 地図で見る（ルートは地図から）</button>`:""}${isJimu()||jimuMode()?"":ckBtn(j.code,"sm")}${ckLastT(j.code)?`<span class="meta" style="align-self:center">${esc(ckLastT(j.code))}</span>`:""}</div>
+ <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${tel(u.tel,"自宅")}${String(u.tel2||"").replace(/\D/g,"")!==String(u.tel||"").replace(/\D/g,"")?tel(u.tel2,"連絡先"):""}${j.tm?`<div style="flex-basis:100%;font-size:14px;background:#fff8e1;border-radius:6px;padding:4px 8px">📞 ${esc(j.tm)}</div>`:""}${(D=>D.length?`<div style="flex-basis:100%;font-size:14px;background:#e0f2f1;border-radius:6px;padding:6px 8px"><b>福祉用具デモの貸出</b>${D.map(x=>"<br>"+demoLine(x)).join("")}</div>`:"")(demoFor(j))}${j.lat!=null?`<button class="btn sm" type="button" style="padding:4px 10px" onclick="S.lmDet=null;lmGo('${j.code}')">🗺 地図で見る（ルートは地図から）</button>`:""}${isJimu()||jimuMode()?"":ckBtn(j.code,"sm")}${ckLastT(j.code)?`<span class="meta" style="align-self:center">${esc(ckLastT(j.code))}</span>`:""}</div>
  <dl class="kv">${u.stay?row("🏠 滞在先",`<b style="font-size:16px">${esc(u.stay)}</b>${j.atStay?' <span class="meta">（地図・道案内は滞在先）</span>':""}`):""}${row(u.stay?"住所（本来）":"住所",(u.stay?'<span class="meta">':"")+esc([u.zip?"〒"+u.zip:"",u.addr].filter(Boolean).join(" "))+(u.stay?"</span>":""))}${row("居宅",esc(o?o.name:(u.officeName||"")))}${row("ケアマネ",esc(u.cmName||""))}${row("用具",esc(u.items||""))}${row("区分",esc(KB_L[j.k||""]||j.k||""))}${row("備考1",esc(j.c||""))}${row("備考2",esc(j.b2||""))}${row("⚠ 注意事項",esc(j.n||""))}${row("🅿 駐車場",esc(j.pk||""))}${(R=>R?row("レンタル",R.all.map(r=>`<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:2px 0">${esc(r.item||"用具")}<span class="meta">${rtDemoNow(r)?"（デモ中）":confDone(r)?"（契約）":"（納品・確認前）"}</span><button class="btn sm" type="button" style="padding:2px 8px" onclick="tagScan('${r.id}')">🏷 ${tagOf(r.id)?"タグ読み直す":"タグを読む"}</button></div>${tagOf(r.id)?`<div class="meta" style="margin:0 0 4px 8px">${esc(tagLine(r.id))}</div>`:""}`).join("")):"")(lmRent(j))}${row("点検",j.ins?esc(md(j.ins))+"（"+daysFrom(j.ins)+"日前）":"")}${row("カレンダー",j.calAt?esc(md(j.calAt))+" "+esc(j.calBy||""):"")}${row("備考",esc(u.note||""))}${row("支払い",esc([u.payWay,u.payOrg].filter(Boolean).join(" ")))}</dl>
  ${A.length?`<div class="notice" style="margin-top:8px">${A.map(esc).join("<br>")}</div>`:""}
  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${lmCal(j)?`<button class="btn" type="button" onclick="lmUndo('${j.code}',this)">カレンダーをまだに戻す</button>`:`<button class="btn ck" type="button" onclick="lmGive('${j.code}',this)">📅 カレンダー渡した</button>`}${lmDoc(j)?`<button class="btn" type="button" onclick="lmDocDone('${j.code}',this)">📄 書類・用事 済</button>`:""}<button class="btn" type="button" onclick="lmInsp('${j.code}',this)">🔧 点検した</button><button class="btn" type="button" onclick="S.lmEd=!S.lmEd;render()">✏ 直す</button><button class="btn" type="button" onclick="lmMemo('${j.code}',this)">📝 メモ</button><button class="btn" type="button" onclick="tagNew('${j.code}')">🏷 デモ品のタグを読む</button>${j.gone&&!j.goneHide?"":`<button class="btn" type="button" style="color:var(--alert);border-color:var(--alert)" onclick="S.lmOutOpen=S.lmOutOpen==='${j.code}'?null:'${j.code}';render()">🕊 死亡・解約で外す</button>`}</div>
@@ -2755,7 +2766,7 @@ function clForm(){const isNew=S.clOpen==="new",u=isNew?{name:"",lv:"",items:""}:
 /* ===== ケアレンツから利用者を取り込む（毎月）：請求データ（各種集計リスト）＋顧客マスタ ===== */
 const telHref=t=>String(t||"").replace(/[^0-9+]/g,"");
 const mapHref=a=>"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(String(a||"").trim().split(/[\s　]+/)[0]);
-function clContact(u){const t=u.tel||u.tel2;if(!t&&!u.addr)return "";return `<div class="meta" style="grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap">${t?`<a class="btn sm" href="tel:${esc(telHref(t))}">📞 ${esc(t)}</a>`:""}${u.addr?`<a class="btn sm" href="${esc(mapHref(u.addr))}" target="_blank" rel="noopener">🗺 地図</a>`:""}</div>`}
+function clContact(u){const t=u.tel||u.tel2;if(!t&&!u.addr)return "";return `<div class="meta" style="grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap">${u.tel?`<a class="btn sm" href="tel:${esc(telHref(u.tel))}">📞 <b>自宅</b> ${esc(u.tel)}</a>`:""}${u.tel2&&telHref(u.tel2)!==telHref(u.tel||"")?`<a class="btn sm" href="tel:${esc(telHref(u.tel2))}">📞 <b>連絡先</b> ${esc(u.tel2)}</a>`:""}${u.addr?`<a class="btn sm" href="${esc(mapHref(u.addr))}" target="_blank" rel="noopener">🗺 地図</a>`:""}</div>`}
 function clDetail(u){const L=[["顧客コード",u.code],["状態",u.useState?(u.useState+(u.billMonth?"（"+u.billMonth+" の請求）":"")):""],["住所",u.addr],["電話",u.tel],["連絡先",u.tel2],["滞在先",u.stay],["担当CM",u.cmName],["担当営業",isRetired(u.staff)?"":u.staff],["引落",[u.payWay,u.payOrg].filter(Boolean).join(" ・ ")],["備考",u.note],...knLines(u)].filter(x=>String(x[1]||"").trim());
  const reqB=`<div style="margin-top:8px"><button class="btn primary" type="button" onclick="caseFromClient('${u.id}')">📞 依頼を受けた（タスクカードを作る）</button></div>`;
  if(!L.length)return u.id?reqB:"";return `${u.id?reqB:""}<div class="form" style="margin-top:10px"><b>ケアレンツの情報</b><dl class="kv">${L.map(([k,v])=>`<dt>${k}</dt><dd style="white-space:pre-wrap">${k==="電話"||k==="連絡先"?`<a href="tel:${esc(telHref(v))}">${esc(v)}</a>`:k==="住所"?`${esc(v)} <a href="${esc(mapHref(v))}" target="_blank" rel="noopener">地図</a>`:esc(v)}</dd>`).join("")}</dl></div>`}
@@ -4076,7 +4087,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w131";
+const APP_VER="w133";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
