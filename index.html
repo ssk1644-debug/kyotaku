@@ -4098,7 +4098,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w135";
+const APP_VER="w136";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
@@ -5054,8 +5054,80 @@ const SK_SEL=".rtw,.full,.hmw,.tblw";
 const skGet=()=>{const o={};document.querySelectorAll(SK_SEL).forEach(e=>{const c=(e.className||"").split(" ")[0];(o[c]=o[c]||[]).push([e.scrollLeft,e.scrollTop])});return o};
 const skSet=o=>{const n={};document.querySelectorAll(SK_SEL).forEach(e=>{const c=(e.className||"").split(" ")[0],i=n[c]=(n[c]||0),v=o[c]&&o[c][i];n[c]++;if(v&&(v[0]||v[1])){e.scrollLeft=v[0];e.scrollTop=v[1]}})};
 const _render=render;render=function(){const rk=rKey(),sy=scrollY,sk=rk===RK_LAST?skGet():null;_render();if(sk){skSet(sk);requestAnimationFrame(()=>{if(rKey()===rk)skSet(sk)})}if(S.view==="list"&&S.listMode==="map"&&$("#map"))drawMap();if(S.view==="umap"&&$("#umap"))drawUmap();else if(UMAP){try{UMAP.remove()}catch(e){}UMAP=null}if(rk===RK_LAST&&sy>0){scrollTo(0,sy);requestAnimationFrame(()=>{if(rKey()===rk)scrollTo(0,sy)})}RK_LAST=rk};
+
+/* ===== 12/11 社長：アスポッピーの休憩ゲーム（オリジナル：迷路でおやつを集める）
+   昼休み12:00〜13:00、週に1日だけ（人ごと・週ごとにランダム）、1日3回まで。小さな🦴ボタンからだけ入れる ===== */
+const GM={};
+function gmHash(s){let h=2166136261;for(const c of String(s)){h^=c.codePointAt(0);h=Math.imul(h,16777619)}return h>>>0}
+function gmWeekKey(d){const x=new Date(d);x.setHours(0,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7));return x.toLocaleDateString("sv-SE")}
+function gmDayOk(d=new Date()){const wd=(d.getDay()+6)%7;if(wd>4)return false;return gmHash(String(myId())+gmWeekKey(d))%5===wd}
+function gmTimeOk(d=new Date()){return d.getHours()===12}
+const gmKey=()=>"gm_"+new Date().toLocaleDateString("sv-SE");
+function gmLeft(){let n=0;try{n=+(localStorage.getItem(gmKey())||0)}catch(e){}return Math.max(0,3-n)}
+function gmAvail(){if(MODE==="demo")return true;return MODE==="live"&&!!USER&&gmDayOk()&&gmTimeOk()&&gmLeft()>0}
+function gmBtnUpd(){let b=$("#gmBtn");const on=gmAvail()&&!GM.open;if(!on){if(b)b.remove();return}
+ if(!b){b=document.createElement("button");b.id="gmBtn";b.type="button";b.textContent="🦴";b.title="休憩ゲーム";b.setAttribute("aria-label","休憩ゲーム");
+  b.style.cssText="position:fixed;left:6px;bottom:calc(env(safe-area-inset-bottom) + 92px);z-index:40;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--surface);opacity:.55;font-size:15px;padding:0";
+  b.onclick=gmStart;document.body.appendChild(b)}}
+setInterval(gmBtnUpd,30000);setTimeout(gmBtnUpd,3000);
+const GM_MAP=[
+"###############",
+"#......#......#",
+"#.##.#.#.#.##.#",
+"#o#..#...#..#o#",
+"#.#.###.###.#.#",
+"#.............#",
+"###.#.###.#.###",
+"#...#..C..#...#",
+"#.###.#.#.###.#",
+"#.....#.#.....#",
+"#.##.##.##.##.#",
+"#o...........o#",
+"#.##.#.###.#.##",
+"#....#..P..#..#",
+"###############"];
+window.gmStart=async()=>{if(!gmAvail()){toast("いまは遊べません（昼休みだけ）");gmBtnUpd();return}
+ if(!await uiConfirm("🦴 アスポッピーの休憩ゲーム\n休憩中にしてね！\n（今日はあと"+gmLeft()+"回）"))return;
+ if(MODE!=="demo")try{localStorage.setItem(gmKey(),String(3-gmLeft()+1))}catch(e){}
+ GM.open=true;gmBtnUpd();document.body.classList.add("noscroll");
+ const ov=document.createElement("div");ov.id="gmOv";ov.style.cssText="position:fixed;inset:0;height:100dvh;z-index:200;background:#10201c;color:#fff;display:flex;flex-direction:column;align-items:center;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none";
+ ov.innerHTML=`<div style="display:flex;width:100%;max-width:520px;align-items:center;gap:8px;padding:8px 10px;padding-top:calc(env(safe-area-inset-top) + 8px)"><b style="flex:1">🦴 <span id="gmSc">0</span></b><span id="gmMsg" style="font-size:13px;opacity:.8">休憩中にしてね</span><button type="button" id="gmX" style="border:0;border-radius:8px;padding:6px 12px;font-weight:700">✕ 閉じる</button></div>
+ <div id="gmWrap" style="flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center"><canvas id="gmCv" style="touch-action:none;border-radius:8px"></canvas></div>
+ <div id="gmPad" style="display:grid;grid-template-columns:repeat(3,64px);grid-template-rows:repeat(2,52px);gap:6px;padding:8px;padding-bottom:calc(env(safe-area-inset-bottom) + 10px)">
+ <span></span><button data-d="0,-1">▲</button><span></span><button data-d="-1,0">◀</button><button data-d="0,1">▼</button><button data-d="1,0">▶</button></div>`;
+ document.body.appendChild(ov);
+ ov.querySelectorAll("#gmPad button").forEach(b=>{b.style.cssText="border:0;border-radius:12px;font-size:22px;background:#2e5a50;color:#fff;touch-action:none";b.addEventListener("pointerdown",e=>{e.preventDefault();const [x,y]=b.dataset.d.split(",").map(Number);GM.want=[x,y]})});
+ $("#gmX").onclick=gmEnd;gmInit()};
+function gmInit(){const R=GM_MAP.length,C=GM_MAP[0].length;GM.g=GM_MAP.map(r=>r.split(""));GM.sc=0;GM.over=false;GM.left=0;
+ for(let y=0;y<R;y++)for(let x=0;x<C;x++){const c=GM.g[y][x];if(c==="P"){GM.p={x,y,dx:0,dy:0};GM.g[y][x]=" "}else if(c==="C"){GM.cats=[{x,y,dx:1,dy:0,hx:x,hy:y},{x:x-1,y,dx:-1,dy:0,hx:x-1,hy:y}];GM.g[y][x]=" "}else if(c==="."||c==="o")GM.left++}
+ GM.want=[0,0];GM.power=0;GM.tick=0;const cv=$("#gmCv");
+ const fit=()=>{const w=$("#gmWrap");if(!w)return;const s=Math.floor(Math.min(w.clientWidth-12,w.clientHeight-8)/Math.max(R,C));GM.s=Math.max(10,s);const dpr=devicePixelRatio||1;cv.width=GM.s*C*dpr;cv.height=GM.s*R*dpr;cv.style.width=GM.s*C+"px";cv.style.height=GM.s*R+"px";cv.getContext("2d").setTransform(dpr,0,0,dpr,0,0);gmDraw()};
+ GM.fit=fit;addEventListener("resize",fit);fit();
+ let sx=0,sy=0;cv.addEventListener("pointerdown",e=>{e.preventDefault();sx=e.clientX;sy=e.clientY});
+ cv.addEventListener("pointermove",e=>{e.preventDefault();const dx=e.clientX-sx,dy=e.clientY-sy;if(Math.hypot(dx,dy)>18){GM.want=Math.abs(dx)>Math.abs(dy)?[Math.sign(dx),0]:[0,Math.sign(dy)];sx=e.clientX;sy=e.clientY}});
+ GM.kb=e=>{const k={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];if(k){e.preventDefault();GM.want=k}};addEventListener("keydown",GM.kb);
+ clearInterval(GM.iv);GM.iv=setInterval(gmStep,170)}
+const gmWall=(x,y)=>!GM.g[y]||GM.g[y][x]===undefined||GM.g[y][x]==="#";
+function gmStep(){if(GM.over)return;GM.tick++;const p=GM.p;
+ if(!gmWall(p.x+GM.want[0],p.y+GM.want[1])){p.dx=GM.want[0];p.dy=GM.want[1]}
+ if(!gmWall(p.x+p.dx,p.y+p.dy)){p.x+=p.dx;p.y+=p.dy}
+ const c=GM.g[p.y][p.x];if(c==="."||c==="o"){GM.g[p.y][p.x]=" ";GM.left--;GM.sc+=c==="o"?50:10;if(c==="o")GM.power=40}
+ if(GM.power>0)GM.power--;
+ if(GM.tick%(GM.power?3:4)!==0)GM.cats.forEach(k=>{const opts=[[1,0],[-1,0],[0,1],[0,-1]].filter(([dx,dy])=>!gmWall(k.x+dx,k.y+dy)&&!(dx===-k.dx&&dy===-k.dy));const o=opts.length?opts:[[-k.dx,-k.dy]];
+  let best=o[Math.floor(Math.random()*o.length)];if(Math.random()<.6){const sg=GM.power?-1:1;best=o.slice().sort((a,b)=>sg*(Math.hypot(k.x+a[0]-p.x,k.y+a[1]-p.y)-Math.hypot(k.x+b[0]-p.x,k.y+b[1]-p.y)))[0]}
+  k.dx=best[0];k.dy=best[1];k.x+=k.dx;k.y+=k.dy});
+ GM.cats.forEach(k=>{if(k.x===p.x&&k.y===p.y){if(GM.power){k.x=k.hx;k.y=k.hy;GM.sc+=200}else gmOver(false)}});
+ if(GM.left<=0)gmOver(true);$("#gmSc")&&($("#gmSc").textContent=GM.sc);gmDraw()}
+function gmDraw(){const cv=$("#gmCv");if(!cv||!GM.s)return;const x=cv.getContext("2d"),s=GM.s;x.fillStyle="#10201c";x.fillRect(0,0,s*GM.g[0].length,s*GM.g.length);
+ GM.g.forEach((r,y)=>r.forEach((c,i)=>{if(c==="#"){x.fillStyle="#2e7d6b";x.fillRect(i*s+1,y*s+1,s-2,s-2)}else if(c==="."){x.fillStyle="#f3e5c0";x.beginPath();x.arc(i*s+s/2,y*s+s/2,s*.12,0,7);x.fill()}else if(c==="o"){x.font=(s*.8)+"px sans-serif";x.textAlign="center";x.textBaseline="middle";x.fillText("🦴",i*s+s/2,y*s+s/2+1)}}));
+ x.font=(s*.9)+"px sans-serif";x.textAlign="center";x.textBaseline="middle";
+ x.fillText("🐶",GM.p.x*s+s/2,GM.p.y*s+s/2+1);GM.cats.forEach(k=>x.fillText(GM.power?"🙀":"🐱",k.x*s+s/2,k.y*s+s/2+1))}
+function gmOver(win){GM.over=true;clearInterval(GM.iv);const m=$("#gmMsg");if(m)m.textContent=(win?"🎉 クリア！":"つかまった…")+" "+GM.sc+"点";
+ setTimeout(async()=>{if(!$("#gmOv"))return;const L=MODE==="demo"?3:gmLeft();if(L>0&&gmTimeOk()||MODE==="demo"){if(await uiConfirm((win?"クリア！ ":"")+GM.sc+"点でした。\nもう1回？（今日はあと"+L+"回・休憩中にしてね）")){if(MODE!=="demo")try{localStorage.setItem(gmKey(),String(3-L+1))}catch(e){}gmInit();return}}else toast("今日はここまで。午後もがんばろう！");gmEnd()},700)}
+function gmEnd(){clearInterval(GM.iv);GM.over=true;removeEventListener("resize",GM.fit);removeEventListener("keydown",GM.kb);const o=$("#gmOv");if(o)o.remove();GM.open=false;document.body.classList.toggle("noscroll",!!document.querySelector(".full"));gmBtnUpd()}
+
 /* 詳細を閉じた後もスクロールが止まったままにならないように：.full（詳細の枠）が無くなったら必ず noscroll を外す */
-{let nsT=0;const nsFix=()=>{nsT=0;document.body.classList.toggle("noscroll",!!document.querySelector(".full"))};try{new MutationObserver(()=>{if(!nsT)nsT=requestAnimationFrame(nsFix)}).observe(document.body,{childList:true,subtree:true})}catch(e){}window.addEventListener("popstate",()=>setTimeout(nsFix,50))}
+{let nsT=0;const nsFix=()=>{nsT=0;document.body.classList.toggle("noscroll",!!document.querySelector(".full")||!!document.querySelector("#gmOv"))};try{new MutationObserver(()=>{if(!nsT)nsT=requestAnimationFrame(nsFix)}).observe(document.body,{childList:true,subtree:true})}catch(e){}window.addEventListener("popstate",()=>setTimeout(nsFix,50))}
 /* スマホの「戻る」でアプリ内のひとつ前の画面に戻る（最初の画面では2回押すと終了） */
 let NAV_LAST=null,NAV_POP=false,EXIT_AT=0,NAV_DEPTH=0;
 const navKey=()=>S.view+"|"+(S.view==="visit"?(S.office||""):S.view==="case"?(S.caseId||""):"");
