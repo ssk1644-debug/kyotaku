@@ -19,7 +19,10 @@
   --todo:#f5a142; --todo-soft:#3b2812;
   --bg:#121816; --surface:#1b2321; --line:#2e3a37; --ink:#e4ece9; --muted:#9aaba6;
   --accent:#4cc2b1; --accent-soft:#16332e; --notice:#f0b458; --notice-soft:#3a2c14;
-  --alert:#ff8a80; --alert-soft:#3d1c19; color-scheme:dark}}
+  --alert:#ff8a80; --alert-soft:#3d1c19; color-scheme:dark}
+  /* 12/6 社長：ダークモードで、明るい背景の枠の文字が薄くて読めない → 文字を濃くする */
+  :root:not([data-theme="light"]) [style*="background:#f"],:root:not([data-theme="light"]) [style*="background:#e"]{color:#1b1b1b}
+  :root:not([data-theme="light"]) [style*="background:#f"] .meta,:root:not([data-theme="light"]) [style*="background:#e"] .meta{color:#555}}
 :root[data-theme="dark"]{
   --todo:#f5a142; --todo-soft:#3b2812;
   --bg:#121816; --surface:#1b2321; --line:#2e3a37; --ink:#e4ece9; --muted:#9aaba6;
@@ -243,7 +246,9 @@ button.rec{background:#c0392b!important;color:#fff!important}
 .hmmemo{border:1px dashed #ccc;background:#fff;border-radius:6px;padding:2px 6px;font-size:13px;cursor:pointer;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 tr.hmgrey td{background:#eee!important;color:#888}tr.hmgrey input,tr.hmgrey select,tr.hmgrey button{opacity:.6}
 .form{padding:10px 12px}
-.cparts{gap:6px}.cpw{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}.cpw>span{flex:1;min-width:160px}.cprole{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);margin-right:4px}.cpw.over,.logi.over{border-color:#c0392b;background:#fdecea}.chead{font-size:17px;font-weight:800;margin:4px 0 2px;color:var(--ink)}
+.cparts{gap:6px}.cpw{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}.cpw>span{flex:1;min-width:160px}.cprole{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);margin-right:4px}.cpw.over,.logi.over{border-color:#c0392b;background:var(--alert-soft)}
+:root[data-theme="dark"] [style*="background:#f"],:root[data-theme="dark"] [style*="background:#e"]{color:#1b1b1b}
+:root[data-theme="dark"] [style*="background:#f"] .meta,:root[data-theme="dark"] [style*="background:#e"] .meta{color:#555}.chead{font-size:17px;font-weight:800;margin:4px 0 2px;color:var(--ink)}
 .ct-type{font-size:12px;font-weight:700;color:#fff;background:var(--c);border-radius:999px;padding:1px 9px;white-space:nowrap}
 .ct-bar{display:flex;gap:3px}.ct-bar i{flex:1;height:6px;border-radius:3px;background:var(--line)}.ct-bar i.on{background:var(--c)}
 .ct-st{font-weight:700;color:var(--c);font-size:15px}.ct-next{font-size:15px}
@@ -2486,7 +2491,8 @@ function rdBox(r){const ch=rdChain(r.id);const me=r.jflag==="再選定";const ca
  <div class="meta">決まった品の行で「借りる」を押すと、ほかの品は自動で回収待ちになります。</div></div>`}
 const confDone=r=>isD(r.confDate)||isD(r.start);
 /* 12/1 社長：デモが長引いて損している → 5日目からオレンジ、7日目で赤。営業と事務のアスポッピーで知らせる */
-const dmDay=r=>r&&r.state!=="削除"&&isD(r.deliv)&&!confDone(r)&&!rtStop(r)?(daysFrom(r.deliv)||0)+1:0;
+const DM_FROM="2026-11-01";   /* 12/11 社長：システム前のデモは知らせない */
+const dmDay=r=>r&&r.state!=="削除"&&isD(r.deliv)&&String(r.deliv)>=DM_FROM&&!confDone(r)&&!rtStop(r)?(daysFrom(r.deliv)||0)+1:0;
 const dmLong=(min)=>(DB.rentals||[]).filter(r=>dmDay(r)>=min);
 const dmMine=()=>dmLong(5).filter(r=>MODE==="demo"||staffEmail(r.staff)===myId());
 const dmTag=r=>{const d=dmDay(r);return d>=7?`<span style="background:#c62828;color:#fff;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:700;white-space:nowrap">デモ${d}日目！</span>`:d>=5?`<span style="background:#ef6c00;color:#fff;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:700;white-space:nowrap">デモ${d}日目</span>`:""};
@@ -3743,8 +3749,12 @@ window.chipUnlink=async(rid,cid,b)=>{const ls=(DB.caselog||[]).filter(l=>l.rec==
  if(!rest&&!await uiConfirm("このカードには、この記録の内容しかありません。外すとカードは空になります。外しますか？（いらないカードなら「カードを削除」）"))return;
  S.chipM="";return caseOps(ls.map(l=>({table:"caselog",row:{id:l.id,state:"削除"}})),b,"この記録から外しました")};
 /* AIの振り分け案（会話 → 案件） */
+/* 12/11 社長：もう予定に入っている用件は、タスクカードの候補を最初はチェックしない。候補は畳んでおく */
+function fcInSched(x){const u=x.client?clientOf(x.client):null,nm=String(u?String(u.name).replace(/\s*様\s*$/,""):(x.cname||"")).trim().split(/[\s　]+/)[0];if(!nm||nm.length<2)return false;
+ return (DB.sched||[]).some(s=>s.state!=="削除"&&(!x.due||s.date===x.due)&&String(s.text||"").includes(nm)&&(!s.email||String(s.email).toLowerCase()===String(myId()).toLowerCase()))}
 function fcHtml(f,fi){if(f.casesDone)return `<div style="margin-top:8px"><b>🗂 タスクカード</b><div class="meta">✅ タスクカードに入れました（「やること」で見られます）</div></div>`;
- return `<div style="margin-top:8px"><b>🗂 タスクカードに入れる</b><div class="meta">利用者・用件ごとに分けました。違っていたら直してから入れてください。</div>
+ f.cases.forEach(x=>{if(x._sk===undefined){x._sk=fcInSched(x);if(x._sk)x.on=false}});
+ return `<details style="margin-top:8px" ${f.casesOpen?"open":""} ontoggle="FOUND[${fi}].casesOpen=this.open"><summary style="cursor:pointer"><b>🗂 タスクカードにもする？（${f.cases.length}件）</b></summary><div class="meta">利用者・用件ごとに分けました。予定に入っている用件はチェックを外してあります。必要なものだけチェックして入れてください。</div>
  ${f.cases.map((x,xi)=>{const ex=x.client?openCasesOf(x.client):[],u=x.client?clientOf(x.client):null;return `<div class="cbx">
   <label style="display:flex;gap:8px;align-items:center;font-size:16px;color:var(--ink)"><input type="checkbox" style="width:auto" ${x.on?"checked":""} onchange="FOUND[${fi}].cases[${xi}].on=this.checked"> <b>${esc(u?nmOnly(u.name):(x.cname?x.cname+"（未登録）":"利用者未設定"))}</b></label>
   ${u?`<input list="fcCl" placeholder="違う人なら、ここで選び直す" onchange="fcClient(${fi},${xi},this.value)" style="font-size:13px">`:`<input list="fcCl" placeholder="登録の利用者を名前の一部で選ぶ" onchange="fcClient(${fi},${xi},this.value)">`}
@@ -3752,10 +3762,11 @@ function fcHtml(f,fi){if(f.casesDone)return `<div style="margin-top:8px"><b>🗂
   <select onchange="FOUND[${fi}].cases[${xi}].target=this.value"><option value="new" ${x.target==="new"?"selected":""}>新しいタスクカードにする</option>${ex.map(c=>`<option value="${c.id}" ${x.target===c.id?"selected":""}>今のタスクカードに追加：${esc(c.type)}（${esc(cStage(c))}）</option>`).join("")}</select></div>
   <input placeholder="見出し（例：車いす引上げ）" maxlength="40" value="${esc(x.head||"")}" oninput="FOUND[${fi}].cases[${xi}].head=this.value">
   <textarea rows="2" oninput="FOUND[${fi}].cases[${xi}].text=this.value">${esc(x.text)}</textarea>
+  ${x._sk?`<div class="meta" style="color:var(--accent)">📅 予定に入っています（タスクカードにしなくても大丈夫です）</div>`:""}
   ${x.next||x.due?`<div class="meta">次：${esc(x.next||"―")}${x.due?" ・ 期限 "+esc(x.due):""}</div>`:""}
   ${x.cond?`<div class="meta">📝 条件：${esc(x.cond)}</div>`:""}${(x.people||[]).length?`<div class="meta">👥 ${x.people.map(p=>esc(p.role+"："+(p.name||p.rel)+(p.go?"（同行）":""))).join("、")}</div>`:""}${(x.prep||[]).length?`<div class="meta">☑ 準備：${x.prep.map(esc).join("、")}</div>`:""}${(x.waits||[]).length?`<div class="meta">⏳ 待ち：${x.waits.map(w=>esc(w.what+(w.who?"（"+w.who+"）":""))).join("、")}</div>`:""}</div>`}).join("")}
  <datalist id="fcCl">${DB.clients.map(clOpt).join("")}</datalist>
- <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="button" onclick="fcApply(${fi},this)">チェックした分をタスクカードに入れる</button><button class="btn sm" type="button" style="font-size:12px;padding:2px 8px" onclick="FOUND[${fi}].cases.push({cname:'',client:'',type:'その他',text:'',next:'',due:'',target:'new',on:true});render()">＋ カードを足す</button></div></div>`}
+ <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="button" onclick="fcApply(${fi},this)">チェックした分をタスクカードに入れる</button><button class="btn sm" type="button" style="font-size:12px;padding:2px 8px" onclick="FOUND[${fi}].cases.push({cname:'',client:'',type:'その他',text:'',next:'',due:'',target:'new',on:true});render()">＋ カードを足す</button></div></details>`}
 window.fcClient=(fi,xi,v)=>{const x=FOUND[fi]&&FOUND[fi].cases[xi];if(!x)return;const u=findClient(v);if(!u){toast("一覧から選んでください");return}
  const old=x.client;x.client=u.id;x.cname=cliBare(u);const same=openCasesOf(u.id).find(c=>c.type===x.type);x.target=same?same.id:"new";
  (x.people||[]).forEach(q=>{if(/本人/.test(q.rel||""))q.name=cliBare(u)});
@@ -4087,7 +4098,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w133";
+const APP_VER="w135";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);

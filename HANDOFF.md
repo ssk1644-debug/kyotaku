@@ -73,3 +73,10 @@
 - GAS v37：route_ 'demo'（demoLoans_、UrlFetchでデモGAS ?action=list、5分キャッシュ、RO扱い）、doGet a=csearch（合言葉=デモと同じ、csearch_は code/name/town/kana/office/cm/staff のみ）。demoCfg_ はScript Properties DEMO_URL/DEMO_TOKEN（無ければ既定値）
 - アプリ：demoLoad（起動後・10分ごと）、demoFor(j) で貸出先の名前→利用者、吹き出し札「🧪 デモ貸出」、詳細に貸出内容
 - yougu-demo側：貸出先に営業ナビの候補（kyPick lDest/bDest）、担当営業を自動選択
+
+## w134 (12/6)
+- ダークモードで明るい背景の枠の文字を濃く（.logi.over は --alert-soft）
+
+## w135 (12/11)
+- デモ日数の知らせは DM_FROM="2026-11-01" 以降の納品だけ（取り込み直しても古い行は出ない）
+- 記録のAI振り分け「タスクカードにもする？」を畳む。同じ利用者・同日の予定がある用件は最初からチェックなし（fcInSched）＋「📅 予定に入っています」
