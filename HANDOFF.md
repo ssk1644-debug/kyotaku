@@ -86,3 +86,6 @@
 
 ## w137 (12/11)
 - 休憩ゲームを別チャットで作った「アスポッピーのおやつあつめ」（artifact Bj6RCnt43jV7WEMCtxBvS3）に差し替え。repo の game.html に置き、🦴から全画面iframeで開く。game.html側でも12時台・1日3回（localStorage gm_日付、同じ origin）を確認。?demo=1 は制限なし
+
+## w138 (12/11)
+- 休憩ゲームを週2日に（gmDayOk：平日から重ならない2日）

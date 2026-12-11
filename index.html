@@ -4098,7 +4098,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w137";
+const APP_VER="w138";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
@@ -5060,7 +5060,7 @@ const _render=render;render=function(){const rk=rKey(),sy=scrollY,sk=rk===RK_LAS
 const GM={};
 function gmHash(s){let h=2166136261;for(const c of String(s)){h^=c.codePointAt(0);h=Math.imul(h,16777619)}return h>>>0}
 function gmWeekKey(d){const x=new Date(d);x.setHours(0,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7));return x.toLocaleDateString("sv-SE")}
-function gmDayOk(d=new Date()){const wd=(d.getDay()+6)%7;if(wd>4)return false;return gmHash(String(myId())+gmWeekKey(d))%5===wd}
+function gmDayOk(d=new Date()){const wd=(d.getDay()+6)%7;if(wd>4)return false;const h=gmHash(String(myId())+gmWeekKey(d)),a=h%5,b=(a+1+(Math.floor(h/5)%4))%5;return wd===a||wd===b}   /* 12/11 社長：週2日（平日からランダムに2日） */
 function gmTimeOk(d=new Date()){return d.getHours()===12}
 const gmKey=()=>"gm_"+new Date().toLocaleDateString("sv-SE");
 function gmAvail(){if(MODE==="demo")return true;return MODE==="live"&&!!USER&&gmDayOk()&&gmTimeOk()&&gmLeft()>0}
