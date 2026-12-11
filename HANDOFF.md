@@ -83,3 +83,6 @@
 
 ## w136 (12/11)
 - 休憩ゲーム（オリジナル迷路、🐶がおやつを集め🐱から逃げる）。12時台だけ・週1日（gmDayOk=hash(email+週)%5が曜日）・1日3回（localStorage gm_日付）。入口は左下の小さな🦴（gmBtn）。全画面枠・迷路は画面高さに合わせて縮小・スワイプは迷路上のみ、noscroll連動
+
+## w137 (12/11)
+- 休憩ゲームを別チャットで作った「アスポッピーのおやつあつめ」（artifact Bj6RCnt43jV7WEMCtxBvS3）に差し替え。repo の game.html に置き、🦴から全画面iframeで開く。game.html側でも12時台・1日3回（localStorage gm_日付、同じ origin）を確認。?demo=1 は制限なし
