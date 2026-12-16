@@ -2787,7 +2787,18 @@ window.kcPick=async(inp,k)=>{const f=inp.files[0];inp.value="";if(!f)return;S.kc
   else{S.kcMas=(await kcRead(f,["顧客コード","市区町村名"])).filter(r=>kcG(r,"顧客コード"));S.kcMasName=f.name}
   S.kcSt="";kcMake()}catch(e){S.kcSt="読み込めませんでした："+(e&&e.message||errText(e))}render()};
 function kcOffice(code,name){return DB.offices.find(x=>code&&(String(x.code||"")===code||String(x.krCode||"")===code))||DB.offices.find(x=>name&&x.name===name)||(name?guessOffice(name):null)}
-function kcMake(){const B=S.kcBill;if(!B||!B.length){S.kcPlan=null;return}
+/* 12/17 社長：顧客マスタだけでも、まだアプリにいない新しい人（台帳・新規契約に出ている人）を登録する */
+function kcMakeMas(){const M=S.kcMas||[],ops=[],now=today().slice(0,7);let add=0,upd=0;
+ const rc=new Set((DB.rentals||[]).filter(r=>r.state!=="削除").map(r=>codeN(r.code)).filter(Boolean)),rn=new Set((DB.rentals||[]).filter(r=>r.state!=="削除").map(r=>pnorm(String(r.cname||"").replace(/様$/,""))).filter(Boolean));
+ M.forEach(m=>{const code=kcG(m,"顧客コード");if(!code)return;const nm=kcG(m,"顧客名");const ex=DB.clients.find(u=>u.code&&codeN(u.code)===codeN(code));
+  const town=townOf(kcG(m,"市区町村名")+kcG(m,"番地")),addr=[kcG(m,"都道府県名")+kcG(m,"市区町村名")+kcG(m,"番地"),kcG(m,"建物")].filter(Boolean).join(" ");
+  const info={zip:kcG(m,"郵便番号"),addr,tel:kcG(m,"TEL"),tel2:kcG(m,"連絡先"),payWay:kcG(m,"請求方法区分名(レンタル)"),payOrg:kcG(m,"機関区分名(レンタル)"),note:String(m["備考"]==null?"":m["備考"]).trim()};
+  if(ex){ops.push({table:"clients",row:Object.assign({id:ex.id},info)});upd++;return}
+  const k=knGet(code),isNew=rc.has(codeN(code))||rn.has(pnorm(nm))||(k&&k.s&&!knEnded(k));if(!isNew)return;
+  const ex2=DB.clients.find(u=>!u.code&&pnorm(nmBare(u.name))===pnorm(nm+" 様"));
+  ops.push({table:"clients",row:Object.assign({id:ex2?ex2.id:"c"+code,code,name:(town?town+" ":"")+nm+" 様",kana:kcG(m,"顧客名カナ"),town,useState:"利用中",status:"ok",recent:"",billMonth:""},info)});add++});
+ S.kcPlan={ops,add,upd,end:0,month:now,people:add+upd,noOff:{},noM:0,hasM:true,masOnly:true}}
+function kcMake(){const B=S.kcBill;if(!B||!B.length){if(S.kcMas&&S.kcMas.length)kcMakeMas();else S.kcPlan=null;return}
  const M={};(S.kcMas||[]).forEach(r=>M[kcG(r,"顧客コード")]=r);
  const by={};B.forEach(r=>{const c=kcG(r,"顧客コード");(by[c]=by[c]||[]).push(r)});
  const months=B.map(r=>kcMonth(r["処理年月"])||kcMonth(r["提供年月"])).filter(Boolean).sort(),month=months[months.length-1]||today().slice(0,7);
@@ -2847,10 +2858,11 @@ function krClBox(){if(!canImport())return "";const pl=S.kcPlan,nf=pl?Object.entr
  <div class="meta">① 請求データ（各種集計リスト）だけでも取り込めます。② 顧客マスタも一緒に入れると、住所・電話も入ります。同じ月を何度入れても上書きです。先月いて今月いない人は「終了」になります。包括などから委託されている人は委託先の居宅・CMに入ります。</div>
  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px">${fileBtn("bill","① 請求データを選ぶ",S.kcBillName)}${fileBtn("mas","② 顧客マスタを選ぶ（任意）",S.kcMasName)}</div>
  <div class="meta" id="kcSt" style="margin-top:4px">${esc(S.kcSt||"")}</div>
- ${pl?`<div class="match" style="margin-top:6px"><b>${esc(pl.month)}</b> の請求：<b>${pl.people}人</b> ・ 新規 ${pl.add} ・ 更新 ${pl.upd}${pl.end?" ・ 終了にする "+pl.end:""}${pl.hasM?(pl.noM?" ・ 顧客マスタに無い人 "+pl.noM:""):" ・ 顧客マスタなし（住所・電話は入りません）"}</div>
+ ${pl&&pl.masOnly?`<div class="match" style="margin-top:6px">顧客マスタだけ：<b>新しく登録 ${pl.add}人</b>（台帳・新規契約に出ている人）・ 住所・電話を更新 ${pl.upd}人</div><div class="meta">居宅・ケアマネ・担当は、来月の請求データを入れると入ります。今すぐ入れたいときは、利用者一覧でその人を開いて入れてください。</div>`:""}
+ ${pl&&!pl.masOnly?`<div class="match" style="margin-top:6px"><b>${esc(pl.month)}</b> の請求：<b>${pl.people}人</b> ・ 新規 ${pl.add} ・ 更新 ${pl.upd}${pl.end?" ・ 終了にする "+pl.end:""}${pl.hasM?(pl.noM?" ・ 顧客マスタに無い人 "+pl.noM:""):" ・ 顧客マスタなし（住所・電話は入りません）"}</div>
  ${nf.length?`<div class="notice">居宅が見つからない ${nf.reduce((a,x)=>a+x[1],0)}人：${nf.slice(0,8).map(([n,c])=>esc(n)+" "+c+"人").join("、")}${nf.length>8?" ほか":""}（取り込みはできます。居宅の登録名をケアレンツと合わせるか、居宅に「ケアレンツの居宅コード」を入れると次回からつながります）</div>`:""}
  <div class="meta">電話・住所はAIには送りません。営業の画面では、自分が担当の人の分だけ見えます。</div>
- <button class="btn primary" type="button" style="margin-top:6px" onclick="kcGo(this)">この内容で取り込む</button>`:""}</details>`}
+ `:""}${pl?`<button class="btn primary" type="button" style="margin-top:6px" onclick="kcGo(this)">この内容で取り込む</button>`:""}</details>`}
 
 /* ===== ケアレンツの「新規契約」「契約解約リスト」を取り込む（事務・毎月）
    保存：clients（既存の列だけ）＋ caselog kind=契約、id="kn"+顧客コード、case="k:"+顧客コード、
@@ -3548,7 +3560,11 @@ function caseFlowView(c){const id=c.id,p=cParts(c),w=caseWhen(c),logs=caseLogs(i
  const item=l=>{if(l.kind==="結果"){const j=flJ(l);return `<div class="flit"><div class="fld">${esc(j.d?fxDt(j.d,""):fmtAt(l.at))}${j.what?" ・ "+esc(j.what):""} <span class="meta">${esc(l.byName||"")}</span></div><div>${esc(j.res||"（結果なし）")}</div>${j.nx&&j.nx.what?`<div class="flnx">→ 次：${j.nx.date?esc(fxDt(j.nx.date,j.nx.time))+" ":""}${esc(j.nx.what)}</div>`:j.fin?'<div class="flnx">✓ 完了</div>':""}</div>`}
   return `<div class="flit sm"><div class="fld">${esc(fmtAt(l.at))} ・ ${esc(l.kind==="会話"?"会話":l.kind==="作成"?"受付":l.kind)} <span class="meta">${esc(l.byName||"")}</span>${l.rec&&DB.records.some(r=>r.id===l.rec)?` <a href="#" onclick="recShow('${l.rec}');return false">元の会話</a>`:""}</div><div>${esc(String(l.text||"").slice(0,140))}</div></div>`};
  const lastN=6,old=logs.length>lastN?logs.slice(0,logs.length-lastN):[],rec=logs.slice(-lastN);
- return `<div class="form flnext" style="margin-top:8px">
+ /* 12/17 社長：進み具合と完了を、メニューを開かずにここで押せるように */
+ const stg=(CTYPES[c.type]||CTYPES["その他"]||["受付","対応","完了"]),cur=cStage(c),ci=stg.indexOf(cur);
+ const stRow=`<div class="form" style="margin-top:8px;padding:8px 10px"><div class="meta" style="margin-bottom:4px">進み具合（押すとその段階にします）</div><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">${stg.map((x,i)=>`<button type="button" class="btn sm" style="padding:4px 10px;${x===cur?"background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700":i<ci?"opacity:.55":""}" onclick="caseStage('${id}','${x}',this)">${i<ci?"✓ ":""}${esc(x)}</button>${i<stg.length-1?'<span class="meta">›</span>':""}`).join("")}
+  ${done?"":`<button type="button" class="btn sm ck" style="margin-left:auto;padding:5px 14px" onclick="caseStage('${id}','完了',this)">✓ 完了にする</button>`}</div></div>`;
+ return stRow+`<div class="form flnext" style="margin-top:8px">
   ${done?`<div style="font-size:17px;font-weight:700">✓ 完了しています</div><div><button class="btn sm" type="button" onclick="flReopen('${id}',this)">続きがある（次を書く）</button></div>`:`
   <div class="meta">▶ 次にやること</div>
   <div style="font-size:19px;font-weight:700">${w.date?`<span style="color:${c.due&&c.due<today()?"#c0392b":"#1a5a9c"}">${esc(fxDt(w.date,w.time))}</span> `:""}${esc(c.next||c.title||"（まだ決まっていません）")}</div>
@@ -4098,7 +4114,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w141";
+const APP_VER="w142";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
