@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>アスポッピーのおやつあつめ</title>
-<meta name="claude:search" content="白いもこもこ犬のアスポッピーを動かして、迷路のおやつのほねを集めるアクションゲーム。追いかけてくる書類おばけから逃げ、赤いハンコを取ると反撃できる。スマホはスワイプかボタン、パソコンは矢印キーで遊ぶ、迷路追いかけっこ型のミニゲーム。">
+<meta name="x-claude-search" content="白いもこもこ犬のアスポッピーを動かして、迷路のおやつのほねを集めるアクションゲーム。追いかけてくる書類おばけから逃げ、赤いハンコを取ると反撃できる。スマホはスワイプかボタン、パソコンは矢印キーで遊ぶ、迷路追いかけっこ型のミニゲーム。">
 <style>
 /* VOICE: 社内向けのやさしいミニゲーム。IDEA: アスポートの緑の携帯ゲーム機。PICTURE: 夜の迷路と白いアスポッピー。
    COLOUR: 緑 #0d6e62 の筐体、深緑の迷路、ほねのクリーム、ハンコの赤。TYPE: Zen Maru Gothic。LAYOUT: 上に得点、中央に迷路、下に十字ボタン。 */
@@ -34,12 +34,15 @@ html.lock,html.lock body{overflow:hidden;overscroll-behavior:none;touch-action:n
 canvas{display:block;width:100%;height:auto}
 .ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(6,30,27,.82);border-radius:14px;text-align:center;padding:16px}
 .ov[hidden]{display:none}
-.ov img{width:88px;height:88px;border-radius:50%;background:#fff}
+.ov{gap:6px;overflow:auto;justify-content:safe center}.ov p{font-size:12.5px!important;line-height:1.45}.ov h2{font-size:20px!important}
+.ov img{width:56px;height:56px;flex:none;border-radius:50%;background:#fff}
 .ov h2{margin:0;font-size:24px;font-weight:900}
 .ov p{margin:0;font-size:14px;opacity:.9;max-width:300px}
 .go{font:inherit;font-weight:900;font-size:18px;background:#fff;color:var(--case);border:0;border-radius:999px;padding:10px 28px;min-height:48px;cursor:pointer;box-shadow:0 4px 0 #b9d9d3}
+.go:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
 .go:active{transform:translateY(3px);box-shadow:0 1px 0 #b9d9d3}
 .pad{flex:none;display:grid;grid-template-columns:repeat(3,60px);grid-template-rows:repeat(3,48px);gap:4px;justify-content:center;margin-top:8px}
+.tight .pad{grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,38px);gap:3px;margin-top:5px}.tight .pad button{font-size:17px}.tight .pad .p{font-size:10px}.tight .pad .p span{font-size:13px!important}.tight .top{margin-bottom:3px}.tight .top img,.tight .ib{width:30px;height:30px}.tight .stats{margin-bottom:3px}
 .pad button{font:inherit;font-size:22px;border:0;border-radius:14px;background:var(--case2);color:#fff;cursor:pointer;box-shadow:0 4px 0 #063a34}
 .pad button:active{transform:translateY(3px);box-shadow:0 1px 0 #063a34}
 .pad .u{grid-area:1/2}.pad .l{grid-area:2/1}.pad .d{grid-area:3/2}.pad .r{grid-area:2/3}.pad .p{grid-area:2/2;font-size:12px;line-height:1.1;background:#8a5a2b;font-weight:900}
@@ -55,7 +58,7 @@ button:focus-visible{outline:3px solid #ffd36b;outline-offset:2px}
   </div>
   <div class="screen" id="scr">
    <canvas id="cv" aria-label="ゲームの迷路"></canvas>
-   <div class="ov" id="ov"><img id="ovImg" alt=""><h2 id="ovT">おやつあつめ</h2><p style="font-weight:700;color:#e0483e;margin:0">休憩中にしてね（1日3回まで）</p><p id="ovP">ほねを全部集めたらステージクリア。書類おばけにつかまらないように！ピンチのときは「うんち」で通せんぼ。赤いハンコを取ると、しばらくおばけを「済」にできるよ。</p><button class="go" id="goB" type="button">スタート</button></div>
+   <div class="ov" id="ov"><img id="ovImg" alt=""><h2 id="ovT">おやつあつめ</h2><p id="ovP">ほねを全部集めてね。書類おばけに注意！ピンチは「うんち」で通せんぼ、ハンコでおばけを「済」に。</p><p id="ovL" style="font-weight:700;font-size:13px;opacity:1;color:#ffd36b"></p><button class="go" id="goB" type="button">スタート</button></div>
   </div>
   <div class="pad" id="pad" aria-label="操作ボタン">
    <button class="u" type="button" data-d="0" aria-label="上">▲</button><button class="l" type="button" data-d="3" aria-label="左">◀</button>
@@ -68,6 +71,7 @@ button:focus-visible{outline:3px solid #ffd36b;outline-offset:2px}
   <div><span style="background:var(--cream)"></span>ほね … 10点</div>
   <div><span style="background:var(--red)"></span>ハンコ … 50点・おばけが「済」に</div>
   <div><span style="background:#b9c6d6"></span>済のおばけ … 200→400→800→1600点</div>
+  <div>遊べるのは毎日 12:00〜13:30、1日5回まで（「次のステージへ」は数えません）</div>
   <div>ステージ1・2・3で迷路が変わります（4からまた最初の迷路が速くなって登場）</div>
   <div>操作：スマホはスワイプかボタン。パソコンは矢印キー（うんちはスペース）か、マウスを迷路の上で動かす（うんちはクリック）。左上のアスポッピーを押すと「わん」</div>
  </div>
@@ -110,7 +114,14 @@ const ENEMY=[{c:'#e0483e',lb:'期限'},{c:'#f39a3c',lb:'FAX'},{c:'#9b6bd6',lb:'�
 let lastKey='';
 function size(){const sc=$('scr'),cs=sc.closest('.case'),w=sc.clientWidth-12,vv=window.visualViewport?visualViewport.height:innerHeight,
  vis=Math.min(vv,innerHeight,screen.availHeight?screen.availHeight-110:1e9),other=cs.offsetHeight-sc.offsetHeight,hAv=vis-other-28,key=w+'|'+Math.round(vis);
- if(key===lastKey&&bg)return;lastKey=key;T=Math.max(12,Math.floor(Math.min(w/W,hAv/H)));const dpr=Math.min(2,devicePixelRatio||1);cv.width=W*T*dpr;cv.height=H*T*dpr;cv.style.width=W*T+'px';cv.style.height=H*T+'px';cx.setTransform(dpr,0,0,dpr,0,0);bg=null}
+ if(key===lastKey&&bg)return;lastKey=key;$('scr').closest('.case').classList.remove('tight');T=Math.max(12,Math.floor(Math.min(w/W,hAv/H)));applyT();recheck()}
+function applyT(){const dpr=Math.min(2,devicePixelRatio||1);cv.width=W*T*dpr;cv.height=H*T*dpr;cv.style.width=W*T+'px';cv.style.height=H*T+'px';cx.setTransform(dpr,0,0,dpr,0,0);bg=null}
+/* 下のボタンが画面からはみ出していたら、全部見えるまで迷路を小さくする（分割画面や小さい表示枠のとき） */
+const io=new IntersectionObserver(es=>{const e=es[es.length-1],h=e.boundingClientRect.height;
+ if(!h||e.intersectionRatio>=.98)return;const hidden=h-e.intersectionRect.height;if(hidden<=0)return;
+ const cs=$('scr').closest('.case');if(T<=13&&!cs.classList.contains('tight')){cs.classList.add('tight');recheck();return}if(T<=9)return;
+ T=Math.max(9,T-Math.ceil((hidden+6)/H));applyT();recheck()},{threshold:[0,.1,.25,.5,.75,.9,.98,1]});
+function recheck(){requestAnimationFrame(()=>{io.unobserve($('pad'));io.observe($('pad'))})}
 let bg=null;
 function drawWalls(){bg=document.createElement('canvas');const d=Math.min(2,devicePixelRatio||1);bg.width=W*T*d;bg.height=H*T*d;const g=bg.getContext('2d');g.scale(d,d);
  const wc=WALLC[(lv-1)%WALLC.length];g.strokeStyle=wc[0];g.lineWidth=T*.62;g.lineCap='round';
@@ -192,12 +203,29 @@ function draw(now){if(!bg)drawWalls();cx.clearRect(0,0,W*T,H*T);cx.drawImage(bg,
 function loop(now){const dt=Math.min(.05,(now-(last||now))/1000);last=now;update(dt);draw(now);requestAnimationFrame(loop)}
 function upd(){while(score>=nextP){nextP+=1000;if(stock<9){stock++;SFX.gain&&SFX.gain();pop.push({x:ply.x,y:ply.y,t:1.2,s:'うんち+1'})}}$('pst').textContent='×'+stock;$('sc').textContent=score;$('hi').textContent=Math.max(best,score);$('lv').textContent=lv;
  $('lf').innerHTML=Array.from({length:Math.max(0,lives)},()=>`<img src="${IMG.normal}" alt="">`).join('')}
-function show(f,t,p,b){lock(false);$('ovImg').src=IMG[f];$('ovT').textContent=t;$('ovP').textContent=p;$('goB').textContent=b;$('ov').hidden=false}
-/* 営業ナビから開く：昼休み（12時台）・1日3回まで。?demo=1 なら制限なし */
-const GMD=/[?&]demo=1/.test(location.search),gmK='gm_'+new Date().toLocaleDateString('sv-SE');
-const gmUsed=()=>{try{return +(localStorage.getItem(gmK)||0)}catch(e){return 0}};
-$('goB').onclick=()=>{if((state==='title'||state==='over')&&!GMD){if(new Date().getHours()!==12||gmUsed()>=3){$('ovT').textContent='今日はここまで';$('ovP').textContent='休憩はおしまい。午後もがんばろう！';$('goB').hidden=true;return}try{localStorage.setItem(gmK,String(gmUsed()+1))}catch(e){}}try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(e){}if(state==='clear'){lv++;newLevel()}else if(state==='title'||state==='over'){score=0;lives=3;lv=1;stock=0;nextP=1000;newLevel()}
- scrollTo(0,0);lock(true);$('ov').hidden=true;state='play';upd();SFX.start()};
+function show(f,t,p,b){lock(false);$('ovImg').src=IMG[f];$('ovT').textContent=t;$('ovP').textContent=p;$('goB').textContent=b;$('ov').hidden=false;gateUI()}
+/* 遊べる時間と回数：毎日 12:00〜13:30、1日5回まで（日本時間）。このページの持ち主（社長）はいつでも何回でも */
+const LIM={from:12*60,to:13*60+30,max:5};
+/* 営業ナビから開く：毎日12:00〜13:30・1日5回（アプリの gm_日付 と同じ数を使う）。社長（管理者）は ?boss=1 でいつでも */
+let isBoss=/[?&](boss|demo)=1/.test(location.search),uid=null,dbh=null,plays={date:'',n:0};
+try{const v=JSON.parse(localStorage.getItem('asupoppy-plays')||'null');if(v&&v.date)plays=v}catch(e){}
+const jst0=()=>new Date().toLocaleString('sv-SE',{timeZone:'Asia/Tokyo'}).slice(0,10);
+const jst=()=>{const s=new Date().toLocaleString('sv-SE',{timeZone:'Asia/Tokyo'});return{date:s.slice(0,10),min:+s.slice(11,13)*60+ +s.slice(14,16)}};
+try{const d=jst0(),a=+(localStorage.getItem('gm_'+d)||0);if(plays.date!==d||a>plays.n)plays={date:d,n:a}}catch(e){}
+function gate(){if(isBoss)return{ok:true,msg:'社長はいつでも何回でも遊べます'};const t=jst(),n=plays.date===t.date?plays.n:0;
+ if(t.min<LIM.from||t.min>=LIM.to){const w=t.min<LIM.from?LIM.from-t.min:24*60-t.min+LIM.from;return{ok:false,msg:`遊べるのは毎日 12:00〜13:30 です（あと${Math.floor(w/60)}時間${w%60}分）`}}
+ if(n>=LIM.max)return{ok:false,msg:'今日の5回は使い切りました。また明日！'};
+ return{ok:true,msg:`今日のこり ${LIM.max-n} 回（遊べるのは13:30まで）`}}
+function gateUI(){const g=gate(),newGame=state==='title'||state==='over';$('ovL').textContent=newGame?g.msg:'';$('goB').disabled=newGame&&!g.ok}
+setInterval(()=>{if(!$('ov').hidden)gateUI()},20000);
+async function usePlay(){if(isBoss)return;const t=jst();plays={date:t.date,n:(plays.date===t.date?plays.n:0)+1};
+ try{localStorage.setItem('asupoppy-plays',JSON.stringify(plays));localStorage.setItem('gm_'+plays.date,String(plays.n))}catch(e){}
+ if(dbh&&uid){try{await dbh.doc('data/users/'+uid+'/plays').set({date:plays.date,n:plays.n})}catch(e){}}}
+(async()=>{try{if(!window.claude)return;const u=await claude.use('user');if(u){isBoss=(await u.isOwner())===true;try{uid=await u.id()}catch(e){}}
+ gateUI();const d=await claude.use('db');if(d&&uid){dbh=d;const sn=await d.doc('data/users/'+uid+'/plays').get();
+  if(sn.exists){const v=sn.data()||{},t=jst();if(v.date===t.date&&(plays.date!==t.date||(+v.n||0)>plays.n))plays={date:v.date,n:+v.n||0}}}}catch(e){}gateUI()})();
+$('goB').onclick=()=>{if(state==='title'||state==='over'){const g=gate();if(!g.ok){gateUI();return}usePlay()}try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(e){}if(state==='clear'){lv++;newLevel()}else if(state==='title'||state==='over'){score=0;lives=3;lv=1;stock=0;nextP=1000;newLevel()}
+ scrollTo(0,0);try{$('scr').closest('.case').scrollIntoView({block:'start'})}catch(e){}lock(true);recheck();$('ov').hidden=true;state='play';upd();SFX.start()};
 $('sd').onclick=()=>{snd=!snd;try{localStorage.setItem('asupoppy-snd',snd?'1':'0')}catch(e){}try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(e){}sndBtn();if(snd)SFX.bark()};
 $('pz').onclick=()=>{if(state==='play'){state='pause';lock(false);$('pz').textContent='▶︎'}else if(state==='pause'){state='play';lock(true);$('pz').textContent='⏸'}};
 document.querySelectorAll('.pad [data-d]').forEach(b=>{const f=e=>{e.preventDefault();want=+b.dataset.d};b.addEventListener('pointerdown',f)});
@@ -225,7 +253,7 @@ const ro=new ResizeObserver(size);ro.observe(scr);addEventListener('resize',size
 /* 遊んでいる間は画面がスクロールしないように固定する */
 function lock(on){document.documentElement.classList.toggle('lock',on)}
 document.addEventListener('touchmove',e=>{if(state==='play'||state==='dead')e.preventDefault()},{passive:false});
-$('ovImg').src=IMG.normal;sndBtn();newLevel();upd();size();requestAnimationFrame(loop);
+$('ovImg').src=IMG.normal;sndBtn();gateUI();newLevel();upd();size();requestAnimationFrame(loop);
 }
 </script>
 </body>
