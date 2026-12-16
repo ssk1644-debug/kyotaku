@@ -71,7 +71,7 @@ button:focus-visible{outline:3px solid #ffd36b;outline-offset:2px}
   <div><span style="background:var(--cream)"></span>ほね … 10点</div>
   <div><span style="background:var(--red)"></span>ハンコ … 50点・おばけが「済」に</div>
   <div><span style="background:#b9c6d6"></span>済のおばけ … 200→400→800→1600点</div>
-  <div>遊べるのは毎日 12:00〜13:30、1日5回まで（「次のステージへ」は数えません）</div>
+  <div>遊べるのは 12:00〜13:00、1日3回まで（「次のステージへ」は数えません）</div>
   <div>ステージ1・2・3で迷路が変わります（4からまた最初の迷路が速くなって登場）</div>
   <div>操作：スマホはスワイプかボタン。パソコンは矢印キー（うんちはスペース）か、マウスを迷路の上で動かす（うんちはクリック）。左上のアスポッピーを押すと「わん」</div>
  </div>
@@ -204,24 +204,24 @@ function loop(now){const dt=Math.min(.05,(now-(last||now))/1000);last=now;update
 function upd(){while(score>=nextP){nextP+=1000;if(stock<9){stock++;SFX.gain&&SFX.gain();pop.push({x:ply.x,y:ply.y,t:1.2,s:'うんち+1'})}}$('pst').textContent='×'+stock;$('sc').textContent=score;$('hi').textContent=Math.max(best,score);$('lv').textContent=lv;
  $('lf').innerHTML=Array.from({length:Math.max(0,lives)},()=>`<img src="${IMG.normal}" alt="">`).join('')}
 function show(f,t,p,b){lock(false);$('ovImg').src=IMG[f];$('ovT').textContent=t;$('ovP').textContent=p;$('goB').textContent=b;$('ov').hidden=false;gateUI()}
-/* 遊べる時間と回数：毎日 12:00〜13:30、1日5回まで（日本時間）。このページの持ち主（社長）はいつでも何回でも */
-const LIM={from:12*60,to:13*60+30,max:5};
-/* 営業ナビから開く：毎日12:00〜13:30・1日5回（アプリの gm_日付 と同じ数を使う）。社長（管理者）は ?boss=1 でいつでも */
-let isBoss=/[?&](boss|demo)=1/.test(location.search),uid=null,dbh=null,plays={date:'',n:0};
+/* 遊べる時間と回数：12:00〜13:00、1日3回まで（日本時間）。出る日（週1日）はアプリ側で決める */
+const LIM={from:12*60,to:13*60,max:3};
+/* 営業ナビから開く：12:00〜13:00・1日3回（アプリの gm_日付 と同じ数を使う）。?demo=1 だけ制限なし */
+let isBoss=/[?&]demo=1/.test(location.search),uid=null,dbh=null,plays={date:'',n:0};
 try{const v=JSON.parse(localStorage.getItem('asupoppy-plays')||'null');if(v&&v.date)plays=v}catch(e){}
 const jst0=()=>new Date().toLocaleString('sv-SE',{timeZone:'Asia/Tokyo'}).slice(0,10);
 const jst=()=>{const s=new Date().toLocaleString('sv-SE',{timeZone:'Asia/Tokyo'});return{date:s.slice(0,10),min:+s.slice(11,13)*60+ +s.slice(14,16)}};
 try{const d=jst0(),a=+(localStorage.getItem('gm_'+d)||0);if(plays.date!==d||a>plays.n)plays={date:d,n:a}}catch(e){}
-function gate(){if(isBoss)return{ok:true,msg:'社長はいつでも何回でも遊べます'};const t=jst(),n=plays.date===t.date?plays.n:0;
- if(t.min<LIM.from||t.min>=LIM.to){const w=t.min<LIM.from?LIM.from-t.min:24*60-t.min+LIM.from;return{ok:false,msg:`遊べるのは毎日 12:00〜13:30 です（あと${Math.floor(w/60)}時間${w%60}分）`}}
- if(n>=LIM.max)return{ok:false,msg:'今日の5回は使い切りました。また明日！'};
- return{ok:true,msg:`今日のこり ${LIM.max-n} 回（遊べるのは13:30まで）`}}
+function gate(){if(isBoss)return{ok:true,msg:'デモ：制限なし'};const t=jst(),n=plays.date===t.date?plays.n:0;
+ if(t.min<LIM.from||t.min>=LIM.to){const w=t.min<LIM.from?LIM.from-t.min:24*60-t.min+LIM.from;return{ok:false,msg:'休憩はおしまい。午後もがんばろう！'}}
+ if(n>=LIM.max)return{ok:false,msg:'今日の3回は使い切りました'};
+ return{ok:true,msg:`今日のこり ${LIM.max-n} 回（13:00まで）`}}
 function gateUI(){const g=gate(),newGame=state==='title'||state==='over';$('ovL').textContent=newGame?g.msg:'';$('goB').disabled=newGame&&!g.ok}
 setInterval(()=>{if(!$('ov').hidden)gateUI()},20000);
 async function usePlay(){if(isBoss)return;const t=jst();plays={date:t.date,n:(plays.date===t.date?plays.n:0)+1};
  try{localStorage.setItem('asupoppy-plays',JSON.stringify(plays));localStorage.setItem('gm_'+plays.date,String(plays.n))}catch(e){}
  if(dbh&&uid){try{await dbh.doc('data/users/'+uid+'/plays').set({date:plays.date,n:plays.n})}catch(e){}}}
-(async()=>{try{if(!window.claude)return;const u=await claude.use('user');if(u){isBoss=(await u.isOwner())===true;try{uid=await u.id()}catch(e){}}
+(async()=>{try{if(!window.claude)return;const u=await claude.use('user');if(u){try{uid=await u.id()}catch(e){}}
  gateUI();const d=await claude.use('db');if(d&&uid){dbh=d;const sn=await d.doc('data/users/'+uid+'/plays').get();
   if(sn.exists){const v=sn.data()||{},t=jst();if(v.date===t.date&&(plays.date!==t.date||(+v.n||0)>plays.n))plays={date:v.date,n:+v.n||0}}}}catch(e){}gateUI()})();
 $('goB').onclick=()=>{if(state==='title'||state==='over'){const g=gate();if(!g.ok){gateUI();return}usePlay()}try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(e){}if(state==='clear'){lv++;newLevel()}else if(state==='title'||state==='over'){score=0;lives=3;lv=1;stock=0;nextP=1000;newLevel()}

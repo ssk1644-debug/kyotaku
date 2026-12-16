@@ -4098,7 +4098,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w139";
+const APP_VER="w140";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
@@ -5060,15 +5060,15 @@ const _render=render;render=function(){const rk=rKey(),sy=scrollY,sk=rk===RK_LAS
 const GM={};
 function gmHash(s){let h=2166136261;for(const c of String(s)){h^=c.codePointAt(0);h=Math.imul(h,16777619)}return h>>>0}
 function gmWeekKey(d){const x=new Date(d);x.setHours(0,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7));return x.toLocaleDateString("sv-SE")}
-function gmDayOk(){return true}   /* 12/16 社長：毎日（週2日ランダムはやめる） */
-const gmBoss=()=>!!USER&&USER.role==="admin";   /* 12/16 社長：社長はいつでも何回でも */
+function gmDayOk(d=new Date()){const wd=(d.getDay()+6)%7;if(wd>4)return false;return wd===gmHash(String(myId())+gmWeekKey(d))%5}   /* 12/16 社長：レア感を出すため週1日（平日から人ごとにランダム） */
+const gmBoss=()=>false;   /* 12/16 社長：社長の特別扱いはやめる */
 const gmJst=()=>{const s=new Date().toLocaleString("sv-SE",{timeZone:"Asia/Tokyo"});return{date:s.slice(0,10),min:+s.slice(11,13)*60+ +s.slice(14,16)}};
-function gmTimeOk(){const m=gmJst().min;return m>=12*60&&m<13*60+30}   /* 12/16 社長：12:00〜13:30 */
+function gmTimeOk(){const m=gmJst().min;return m>=12*60&&m<13*60}   /* 12/16 社長：12:00〜13:00 */
 const gmKey=()=>"gm_"+gmJst().date;
 function gmAvail(){if(MODE==="demo")return true;return MODE==="live"&&!!USER&&(gmBoss()||gmDayOk()&&gmTimeOk()&&gmLeft()>0)}
 function gmBtnUpd(){let b=$("#gmBtn");const on=gmAvail()&&!GM.open;if(!on){if(b)b.remove();return}
- if(!b){b=document.createElement("button");b.id="gmBtn";b.type="button";b.textContent="🦴 休憩ゲーム";b.title="休憩ゲーム";b.setAttribute("aria-label","休憩ゲーム");
-  b.style.cssText="position:fixed;left:6px;bottom:calc(env(safe-area-inset-bottom) + 92px);z-index:40;height:34px;border-radius:17px;border:1px solid #2e7d32;background:var(--surface);color:#2e7d32;font-weight:700;font-size:13px;padding:0 12px;box-shadow:0 2px 6px rgba(0,0,0,.18)";
+ if(!b){b=document.createElement("button");b.id="gmBtn";b.type="button";b.textContent="🦴";b.title="休憩ゲーム";b.setAttribute("aria-label","休憩ゲーム");
+  b.style.cssText="position:fixed;left:6px;bottom:calc(env(safe-area-inset-bottom) + 92px);z-index:40;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--surface);font-size:18px;padding:0;box-shadow:0 2px 6px rgba(0,0,0,.15)";
   b.onclick=gmStart;document.body.appendChild(b)}}
 setInterval(gmBtnUpd,30000);setTimeout(gmBtnUpd,3000);
 const GM_MAP=[
@@ -5088,8 +5088,8 @@ const GM_MAP=[
 "#....#..P..#..#",
 "###############"];
 /* 12/11 社長：ゲームは「アスポッピーのおやつあつめ」（game.html）をそのまま全画面で開く。回数・時間はゲーム側でも数える */
-function gmLeft(){let n=0;try{n=+(localStorage.getItem(gmKey())||0)}catch(e){}return Math.max(0,5-n)}   /* 12/16 社長：1日5回 */
-window.gmStart=()=>{if(!gmAvail()){toast("遊べるのは毎日 12:00〜13:30・1日5回です");gmBtnUpd();return}
+function gmLeft(){let n=0;try{n=+(localStorage.getItem(gmKey())||0)}catch(e){}return Math.max(0,3-n)}   /* 12/16 社長：1日3回 */
+window.gmStart=()=>{if(!gmAvail()){toast("いまは遊べません");gmBtnUpd();return}
  GM.open=true;gmBtnUpd();document.body.classList.add("noscroll");
  const ov=document.createElement("div");ov.id="gmOv";ov.style.cssText="position:fixed;inset:0;height:100dvh;z-index:200;background:#0a1614;display:flex;flex-direction:column;overscroll-behavior:none";
  ov.innerHTML=`<div style="display:flex;justify-content:flex-end;padding:4px 8px;padding-top:calc(env(safe-area-inset-top) + 4px)"><button type="button" onclick="gmEnd()" style="border:0;border-radius:8px;padding:6px 12px;font-weight:700">✕ 閉じる</button></div><iframe src="game.html${MODE==="demo"?"?demo=1":gmBoss()?"?boss=1":""}" title="アスポッピーのおやつあつめ" style="flex:1;min-height:0;width:100%;border:0" allow="autoplay"></iframe>`;
