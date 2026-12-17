@@ -588,7 +588,8 @@ const HQ_ADDR="広島県福山市引野町南1-18-25";let HQ=null;try{HQ=JSON.pa
 async function hqGet(){if(HQ||MODE!=="live")return HQ;try{const d=await api("geo",{addrs:[HQ_ADDR]}),g=d.res&&d.res[0];if(g&&isFinite(g.lat)){HQ={lat:+g.lat,lng:+g.lng};try{localStorage.setItem("hqPos",JSON.stringify(HQ))}catch(e){}}}catch(e){}return HQ}
 function onPos(lat,lng,src){
  if(src==="gps"&&(window.__lastAcc||0)>1000){if(HQ){lat=HQ.lat;lng=HQ.lng;window.__lastAcc=30;src="hq"}else{hqGet().then(h=>{if(h)onPos(h.lat,h.lng,"hq")});return}}
- try{setTimeout(()=>lmNear(lat,lng),0)}catch(e){}
+ /* 12/17 固まる対策：GPSは移動中ほぼ毎秒来るので、近くの知らせは 5秒か10m動いたときだけ調べる */
+ {const L=window.__lnLast,t=Date.now();if(src!=="gps"||!L||t-L.t>5000||dist(L.lat,L.lng,lat,lng)>10){window.__lnLast={t,lat,lng};try{setTimeout(()=>lmNear(lat,lng),0)}catch(e){}}}
  const before=hereId(),first=!S.pos;
  S.pos={lat,lng,acc:(window.__lastAcc||null)}; S.gps=src;
  const n=nearest()[0];let opened=false;
@@ -601,7 +602,9 @@ function onPos(lat,lng,src){
  if(S.view==="umap"&&!opened)return;
  let moved=true;if(S.view==="list"&&!opened&&!first){const lp=S.lastListPos;moved=!lp||dist(lp.lat,lp.lng,lat,lng)>50}
  if(S.view==="list"&&moved)S.lastListPos={lat,lng};
- if(opened||first||(S.view==="list"&&moved)||(S.view==="visit"&&(!S.office||before!==hereId())))render();
+ /* 12/17 固まる対策：訪問中（居宅を開いていない）の画面は、居宅が変わったときか、15秒たって30m以上動いたときだけ描き直す */
+ let vr=false;if(S.view==="visit"&&(!S.office||before!==hereId())){const L=window.__vrLast,t=Date.now();if(before!==hereId()||!L||(t-L.t>15000&&dist(L.lat,L.lng,lat,lng)>30))vr=true}
+ if(opened||first||(S.view==="list"&&moved)||vr){if(S.view==="visit")window.__vrLast={t:Date.now(),lat,lng};render()}
 }
 function startGps(){
  if(!navigator.geolocation){S.gps="off";renderGps();return}
@@ -730,7 +733,7 @@ function viewVisit(){
 /* 居宅情報：この居宅の入院・入所中の利用者（CMを選んでいればそのCMの担当だけ）。長い順、30日超・60日超に印 */
 /* 入退院の途中経過：caselog に case="h:"+入退院id、kind="経過"、text=JSON（d 日付・dir 方向性・text 内容・from 誰から・bill 請求・cmOk・plan 退院予定・out 退院日） */
 const HDIRS=["経過観察","退院予定","転院検討","施設検討","在宅復帰困難","死亡・解約"],HBILLS=["","全月","半月","請求なし","未定"];
-const hProg=h=>(DB.caselog||[]).filter(l=>l.case==="h:"+h.id&&l.kind==="経過").sort((a,b)=>String(a.at).localeCompare(String(b.at))).map(l=>{let p={};try{p=JSON.parse(l.text||"{}")}catch(e){}p.at=l.at;p.byName=l.byName;return p});
+const hProg=h=>ixL("caselog","case","h:"+h.id).filter(l=>l.kind==="経過").sort((a,b)=>String(a.at).localeCompare(String(b.at))).map(l=>{let p={};try{p=JSON.parse(l.text||"{}")}catch(e){}p.at=l.at;p.byName=l.byName;return p});
 const hLast=h=>{const L=hProg(h);return L[L.length-1]||null};
 const hDirCls=d=>/在宅復帰困難|死亡/.test(d||"")?"st-alert":/転院|施設/.test(d||"")?"st-warn":"st-ok";
 function hLastHtml(h){const p=hLast(h);if(!p)return "";return `<div class="meta">${p.dir?`<span class="status ${hDirCls(p.dir)}">${/在宅復帰困難|死亡/.test(p.dir)?"⚠ ":""}${esc(p.dir)}</span> `:""}${esc(md(p.d))}${p.from?" "+esc(p.from)+"から":""}：${esc(p.text||"")}${p.bill?" ・ 請求 <b>"+esc(p.bill)+"</b>"+(p.cmOk?"（CM OK）":""):""}</div>`}
@@ -826,13 +829,21 @@ const lmHidden=j=>!!(j.gone&&(j.goneHide||daysFrom(j.gone)>GONE_DAYS));
 /* 12/1 社長：解約・死亡が分かるように札を出す */
 const goneWhyOf=j=>{if(j.goneWhy)return j.goneWhy;const u=lmClient(j.code),k=u&&u.code?knGet(u.code):null;return k&&k.end?(k.why||"解約")+" "+md(k.end):""};
 const goneTag=j=>j.gone?`<span style="display:inline-block;background:#c62828;color:#fff;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:700">🕊 利用終了${(w=>w?"（"+esc(w)+"）":"")(goneWhyOf(j))}</span>`:"";
-window.lmGoneNow=async(code,b)=>{const j=lmRows().find(x=>x.code===code);if(!j)return;if(!await uiConfirm(lmName(j)+" 様を今すぐ地図から外します。\nよろしいですか？\n（間違えたときは「🗑 消した人」から戻せます）"))return;
+window.lmGoneNow=async(code,b)=>{const j=lmRowEq(code);if(!j)return;if(!await uiConfirm(lmName(j)+" 様を今すぐ地図から外します。\nよろしいですか？\n（間違えたときは「🗑 消した人」から戻せます）"))return;
  S.lmDet=null;S.lmEd=false;lmSet(code,{gone:j.gone||today(),goneBy:j.goneBy||(USER?USER.name:"デモ"),goneWhy:goneWhyOf(j)||"利用終了",goneHide:1,pri:"",er:[]},b,lmName(j)+" 様を地図から外しました");render()};
 function lmHiddenCodes(){const h=new Set();(DB.caselog||[]).forEach(l=>{if(l.kind!=="地図")return;let j={};try{j=JSON.parse(l.text||"{}")}catch(e){}if(lmHidden(j))h.add(String(l.case||"").slice(2))});return h}
-window.lmOut=async(code,why,b)=>{const j=lmRows().find(x=>x.code===code);if(!j)return;
+window.lmOut=async(code,why,b)=>{const j=lmRowEq(code);if(!j)return;
  if(!await uiConfirm(lmName(j)+" 様を「"+why+"」で地図から外します。\nよろしいですか？\n（地図・一覧・近くの知らせに出なくなります。ケアレンツの利用者一覧は消えません）"))return;
  S.lmDet=null;S.lmEd=false;S.lmOutOpen=null;lmSet(code,{gone:today(),goneBy:USER?USER.name:"デモ",goneWhy:why,goneHide:1,pri:"",er:[]},b,lmName(j)+" 様を地図から外しました（"+why+"）");render()};
-function lmRows(){const m={};(DB.caselog||[]).forEach(l=>{if(l.kind!=="地図"||l.state==="削除")return;let j={};try{j=JSON.parse(l.text||"{}")}catch(e){}j.id=l.id;j.code=String(l.case||"").slice(2);m[j.code]=j});return Object.values(m).filter(j=>!lmHidden(j)).map(lmStayLL)}
+/* 12/17 社長「固まって動かん」：地図の行（数千件）を毎回読み直していたのを、その処理の間だけ覚える（索引と同じく次の処理で作り直す） */
+let LMR=null;
+function lmRowsC(){const a=DB.caselog||[];if(LMR&&LMR.t===IX_T&&LMR.a===a&&LMR.n===a.length&&LMR.cl===DB.clients)return LMR;
+ const m={};a.forEach(l=>{if(!l||l.kind!=="地図"||l.state==="削除")return;let j={};try{j=JSON.parse(l.text||"{}")}catch(e){}j.id=l.id;j.code=String(l.case||"").slice(2);m[j.code]=j});
+ const rows=Object.values(m).filter(j=>!lmHidden(j)).map(lmStayLL),by=new Map(),byN=new Map();rows.forEach(j=>{if(!by.has(j.code))by.set(j.code,j);const k=codeN(j.code);if(!byN.has(k))byN.set(k,j)});
+ LMR={t:IX_T,a,n:a.length,cl:DB.clients,rows,by,byN};if(!IX_Q){IX_Q=true;setTimeout(ixTick,0)}return LMR}
+function lmRows(){return lmRowsC().rows.slice()}
+const lmRowEq=code=>lmRowsC().by.get(String(code))||undefined;
+const lmRowN=code=>lmRowsC().byN.get(codeN(code))||undefined;
 const lmStayAddr=t=>{t=String(t||"").trim();return t.length>=6&&/[都道府県市区町村郡]/.test(t)&&/[0-9０-９一二三四五六七八九十丁番]/.test(t)};
 function lmStayLL(j){if(j.fix)return j;const u=lmClient(j.code);if(!u||!u.stay)return j;const a=String(u.stay).trim();let p=null;if(j.sLat!=null&&j.sAddr===a)p=[j.sLat,j.sLng];else{const c=(LM_SC||lmSC())[a];if(c)p=c}if(!p)return j;j.lat0=j.lat;j.lng0=j.lng;j.lat=p[0];j.lng=p[1];j.atStay=1;return j}
 const lmClean=j=>{const nj=Object.assign({},j);if(nj.atStay){nj.lat=nj.lat0;nj.lng=nj.lng0}delete nj.lat0;delete nj.lng0;delete nj.atStay;delete nj.id;delete nj.code;return nj};
@@ -849,13 +860,15 @@ const lmStaffIco=n=>{const f=LM_FIX.find(x=>x[0]===n);return f?f[2]:""};
 const LM_IMG={"@sc":"data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%2231%22%20fill%3D%22%23fff%22/%3E%3Cpath%20d%3D%22M13%2016c2-4%208-5%2011-1l-2%2012c-4%201-8-2-9-5z%22%20fill%3D%22%2355595d%22/%3E%3Cpath%20d%3D%22M51%2016c-2-4-8-5-11-1l2%2012c4%201%208-2%209-5z%22%20fill%3D%22%2355595d%22/%3E%3Cpath%20d%3D%22M18%2026c0-9%206-14%2014-14s14%205%2014%2014v8c0%206-6%209-14%209s-14-3-14-9z%22%20fill%3D%22%238a8f94%22/%3E%3Cpath%20d%3D%22M20%2027c3-4%207-4%2010-2M44%2027c-3-4-7-4-10-2%22%20fill%3D%22none%22%20stroke%3D%22%23e9eaeb%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22/%3E%3Ccircle%20cx%3D%2226%22%20cy%3D%2231%22%20r%3D%222%22%20fill%3D%22%231d1d1d%22/%3E%3Ccircle%20cx%3D%2238%22%20cy%3D%2231%22%20r%3D%222%22%20fill%3D%22%231d1d1d%22/%3E%3Cpath%20d%3D%22M20%2036c0%2010%206%2017%2012%2017s12-7%2012-17c-3%203-7%204-12%204s-9-1-12-4z%22%20fill%3D%22%23e9eaeb%22/%3E%3Cpath%20d%3D%22M24%2044c1%203%202%205%203%206M40%2044c-1%203-2%205-3%206M32%2044v8%22%20stroke%3D%22%23c9cbcd%22%20stroke-width%3D%221.2%22%20stroke-linecap%3D%22round%22/%3E%3Cellipse%20cx%3D%2232%22%20cy%3D%2237%22%20rx%3D%224%22%20ry%3D%223%22%20fill%3D%22%231d1d1d%22/%3E%3C/svg%3E","@fk":"data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%2231%22%20fill%3D%22%23fff%22/%3E%3Cpath%20d%3D%22M14%2056c-3-4-1-8-2-12-2-4%200-8%201-12%200-12%208-21%2019-21s19%209%2019%2021c1%204%203%208%201%2012-1%204%201%208-2%2012-3%202-6%201-8-1l-1-16H25l-1%2016c-2%202-5%203-8%201z%22%20fill%3D%22%234a2f17%22/%3E%3Cpath%20d%3D%22M14%2036c-2%202-2%205%200%207M13%2046c-2%202-1%205%201%207M50%2036c2%202%202%205%200%207M51%2046c2%202%201%205-1%207%22%20fill%3D%22none%22%20stroke%3D%22%232e1c0c%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22/%3E%3Cellipse%20cx%3D%2232%22%20cy%3D%2235%22%20rx%3D%2212%22%20ry%3D%2214%22%20fill%3D%22%23f6d2b3%22/%3E%3Cpath%20d%3D%22M19%2032c1-9%206-14%2013-14s12%205%2013%2014c-2-3-4-4-6-4-1-2-4-3-7-3s-6%201-7%203c-2%200-4%201-6%204z%22%20fill%3D%22%234a2f17%22/%3E%3Cpath%20d%3D%22M21%2022c2-2%204-1%205%201%201-2%204-3%206-1%202-2%205-1%206%201%201-2%204-2%205%200%22%20fill%3D%22none%22%20stroke%3D%22%232e1c0c%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22/%3E%3Cpath%20d%3D%22M23%2031h6M35%2031h6%22%20stroke%3D%22%232e1c0c%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22/%3E%3Ccircle%20cx%3D%2227%22%20cy%3D%2235%22%20r%3D%221.8%22%20fill%3D%22%23222%22/%3E%3Ccircle%20cx%3D%2237%22%20cy%3D%2235%22%20r%3D%221.8%22%20fill%3D%22%23222%22/%3E%3Cpath%20d%3D%22M27%2042c3%202%207%202%2010%200%22%20fill%3D%22none%22%20stroke%3D%22%238b4a2b%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22/%3E%3Cpath%20d%3D%22M24%2044c2%205%2014%205%2016%200%22%20fill%3D%22none%22%20stroke%3D%22%237a5a44%22%20stroke-width%3D%221.2%22%20stroke-dasharray%3D%221%202%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E"};
 const lmIcoHtml=(ic,sz)=>LM_IMG[ic]?`<img src="${LM_IMG[ic]}" alt="" style="width:${sz}px;height:${sz}px;display:block">`:ic==="@pp"?`<span style="width:${sz}px;height:${sz}px;border-radius:50%;background:#fff var(--pp-smile) center/contain no-repeat;display:block"></span>`:(ic||"");
 const lmSN=x=>String(x||"").replace(/[\s　]/g,"").replace(/滝/g,"瀧").replace(/阪/g,"坂").replace(/^ササキ|^ｻｻｷ/,"佐々木").replace(/^沖東/,"沖藤").replace(/^長瀧/,"郷坪");
-function lmStaffName(raw){const n=lmSN(raw);if(!n)return "";const ks=LM_FIX.map(x=>x[0]).concat((DB.users||[]).map(u=>lmSN(stUni(u.name))));const k=ks.find(x=>x&&n.startsWith(x));return k||stUni(raw)}
+const LSN={u:null,n:-1,m:new Map()};function lmStaffName(raw){if(LSN.u!==DB.users||LSN.n!==(DB.users||[]).length){LSN.u=DB.users;LSN.n=(DB.users||[]).length;LSN.m.clear()}const key=String(raw==null?"":raw);let r=LSN.m.get(key);if(r===undefined){r=lmStaffName0(raw);LSN.m.set(key,r)}return r}
+function lmStaffName0(raw){const n=lmSN(raw);if(!n)return "";const ks=LM_FIX.map(x=>x[0]).concat((DB.users||[]).map(u=>lmSN(stUni(u.name))));const k=ks.find(x=>x&&n.startsWith(x));return k||stUni(raw)}
 /* 退職した人は画面に出さない（11/10 社長：高本）。ユーザーの「有効」が無の人も同じ */
 const RETIRED_NM=["高本"];
-const isRetired=n=>{const k=String(n||"").replace(/[\s　]/g,"");if(!k)return false;return RETIRED_NM.some(x=>k.includes(x))||(DB.users||[]).some(u=>{const un=String(u.name||"").replace(/[\s　]/g,"");return String(u.active||"有")==="無"&&un.length>=2&&k===un})};
+const IRC={u:null,n:-1,m:new Map()};const isRetired=n=>{if(IRC.u!==DB.users||IRC.n!==(DB.users||[]).length){IRC.u=DB.users;IRC.n=(DB.users||[]).length;IRC.m.clear()}const key=String(n==null?"":n);let r=IRC.m.get(key);if(r===undefined){r=isRetired0(n);IRC.m.set(key,r)}return r};
+const isRetired0=n=>{const k=String(n||"").replace(/[\s　]/g,"");if(!k)return false;return RETIRED_NM.some(x=>k.includes(x))||(DB.users||[]).some(u=>{const un=String(u.name||"").replace(/[\s　]/g,"");return String(u.active||"有")==="無"&&un.length>=2&&k===un})};
 const lmStaff=j=>{const u=lmClient(j.code),n=lmStaffName((j.stFix&&j.st)||(u&&u.staff)||j.st||"");return n&&!isRetired(n)?n:"（担当なし）"};
 const lmStaffCol=n=>{const f=LM_FIX.find(x=>x[0]===n);if(f)return f[1];const L=lmStaffs().filter(x=>!LM_FIX.some(y=>y[0]===x));return LM_COL[Math.max(0,L.indexOf(n))%LM_COL.length]};
-function lmStaffs(){return [...new Set(lmRows().map(lmStaff))].sort()}
+function lmStaffs(){const C=lmRowsC();if(!C.staffs)C.staffs=[...new Set(C.rows.map(lmStaff))].sort();return C.staffs.slice()}
 const lmColor=j=>j.gone?"#aaa":lmCal(j)?"#2e7d32":lmNoCal(j)?"#90a4ae":lmStaffCol(lmStaff(j));   /* 11/18 社長：カレンダー済は緑の ✓（黒は見えにくい） */
 const lmName=j=>{const u=lmClient(j.code);return u?String(u.name||"").replace(/\s*様$/,""):String(j.nm||"（名前なし）")};
 const inspDue=j=>j.ins&&daysFrom(j.ins)>=INSP_DAYS;
@@ -903,25 +916,25 @@ const lmHospTag=j=>{const x=lmHospLbl(j);return x?`<span class="status" style="f
 const lmStateTag=j=>j.gone?`<span class="status" style="font-size:11px;background:#ddd;color:#555">利用終了</span>`:lmHospTag(j)+lmPriTag(j)+lmStateTag0(j)+" "+lmRentTag(j);
 const lmStateTag0=j=>`<span class="status ${lmCal(j)?"st-ok":lmDoc(j)?"st-alert":"st-warn"}" style="font-size:11px">${esc(lmNoCal(j)&&!lmCal(j)?"カレンダー不要":(KB_L[j.k||""]||("区分"+j.k)))}</span>`;
 /* 11/18：直した項目だけ（_mp）をサーバーへ送り、サーバー側で最新の中身に足し込む（ほかの人の入力を古い中身で上書きしない）。text はこの端末の表示用 */
-async function lmSet(code,patch,b,msg){const j=lmRows().find(x=>x.code===code)||{};const nj=Object.assign(lmClean(j),patch);
+async function lmSet(code,patch,b,msg){const j=lmRowEq(code)||{};const nj=Object.assign(lmClean(j),patch);
  saveFast([{table:"caselog",row:{id:"lm"+codeN(code),case:"m:"+code,kind:"地図",text:JSON.stringify(nj),rec:"",by:myId(),byName:USER?USER.name:"デモ",at:new Date().toISOString(),_mp:Object.assign({},patch),_mm:"set"}}],msg)}
-window.lmDel=async(code,b)=>{const j=lmRows().find(x=>x.code===code);if(!j)return;if(!await uiConfirm(lmName(j)+" 様を地図から消します。よろしいですか？\n（間違い・重複のとき用。ケアレンツの利用者一覧は消えません）"))return;
+window.lmDel=async(code,b)=>{const j=lmRowEq(code);if(!j)return;if(!await uiConfirm(lmName(j)+" 様を地図から消します。よろしいですか？\n（間違い・重複のとき用。ケアレンツの利用者一覧は消えません）"))return;
  const nj=lmClean(j);if(b)b.disabled=true;
  try{await persist([{table:"caselog",row:{id:"lm"+codeN(code),case:"m:"+code,kind:"地図",text:JSON.stringify(nj),state:"削除",rec:"",by:myId(),byName:USER?USER.name:"デモ",at:new Date().toISOString()}}]);buzz(60);toast("地図から消しました");S.lmDet=null;S.lmEd=false;render()}catch(e){if(b)b.disabled=false;toast("消せませんでした："+errText(e))}};
 /* 11/19 社長：チェックインしたら画面が消えてカレンダーを押せない → 吹き出し・「近くです」の画面は押した後も出したまま（✕で閉じる） */
 /* 11/19 社長：利用者ごとの自由メモ（地図の行 fm） */
-window.lmMemo=async(code,b)=>{const j=lmRows().find(x=>x.code===code);if(!j)return;const v=await uiPrompt(lmName(j)+" 様のメモ（自由に書けます。空にすると消えます）",j.fm||"");if(v===null)return;
+window.lmMemo=async(code,b)=>{const j=lmRowEq(code);if(!j)return;const v=await uiPrompt(lmName(j)+" 様のメモ（自由に書けます。空にすると消えます）",j.fm||"");if(v===null)return;
  lmKeepPop(code,b);lmSet(code,{fm:String(v).trim().slice(0,300),fmAt:today(),fmBy:USER?USER.name:"デモ"},b,"メモを保存しました")};
 const lmKeepPop=(code,b)=>{if(b&&b.closest&&b.closest(".leaflet-popup"))S.lmReopen=code};
 /* 12/2 社長：カレンダー渡した＝チェックインにもする。家から離れた所（300m以上）なら確認してから（記録すると「離れた場所から」が付く） */
-window.lmGive=async(code,b)=>{const j=lmRows().find(x=>x.code===code);if(!j)return;const d=lmDist(j),far=d!=null&&d>300;
+window.lmGive=async(code,b)=>{const j=lmRowEq(code);if(!j)return;const d=lmDist(j),far=d!=null&&d>300;
  if(far&&!await uiConfirm("⚠ "+lmName(j)+" 様の家から離れた場所です（約"+(d>=1000?(d/1000).toFixed(1)+"km":Math.round(d)+"m")+"）。\nできるだけ現地で押してね。\n\nそれでも記録しますか？（「離れた場所から」と残ります）"))return;
  lmKeepPop(code,b);if(!ckToday(code)){const away=d==null||d>CK_NEAR;saveFast([{table:"caselog",row:{id:newId("ck"),case:"m:"+code,kind:"利用者訪問",text:JSON.stringify({away:away?1:0,d:d==null?"":Math.round(d),cal:1}),rec:"",by:myId(),byName:USER?USER.name:"デモ",at:new Date().toISOString()}}])}
  lmSet(code,{k:j.k==="4"?"3":"2",calAt:today(),calBy:USER?USER.name:"デモ"},b,"📅 カレンダー済にしました"+(ckToday(code)?"（チェックインも記録）":""))};
-window.lmUndo=(code,b)=>{const j=lmRows().find(x=>x.code===code);if(!j)return;lmKeepPop(code,b);lmSet(code,{k:j.k==="3"?"4":"",calAt:"",calBy:""},b,"カレンダーをまだに戻しました")};
+window.lmUndo=(code,b)=>{const j=lmRowEq(code);if(!j)return;lmKeepPop(code,b);lmSet(code,{k:j.k==="3"?"4":"",calAt:"",calBy:""},b,"カレンダーをまだに戻しました")};
 window.lmInsp=(code,b)=>(lmKeepPop(code,b),lmSet(code,{ins:today(),insBy:USER?USER.name:"デモ"},b,"🔧 点検した日を入れました"));
-window.lmDocDone=(code,b)=>{const j=lmRows().find(x=>x.code===code);if(!j)return;lmSet(code,{k:j.k==="3"?"2":j.k==="4"?"":j.k,docAt:today()},b,"書類・用事を済にしました")};
-window.lmMemo=async code=>{const j=lmRows().find(x=>x.code===code);if(!j)return;const v=await uiPrompt("内容（ピンの横に出ます）",j.c||"");if(v===null)return;lmSet(code,{c:v.trim()},null,"保存しました")};
+window.lmDocDone=(code,b)=>{const j=lmRowEq(code);if(!j)return;lmSet(code,{k:j.k==="3"?"2":j.k==="4"?"":j.k,docAt:today()},b,"書類・用事を済にしました")};
+window.lmMemo=async code=>{const j=lmRowEq(code);if(!j)return;const v=await uiPrompt("内容（ピンの横に出ます）",j.c||"");if(v===null)return;lmSet(code,{c:v.trim()},null,"保存しました")};
 
 /* ===== 📍 利用者のチェックイン（11/11）：caselog kind=利用者訪問、case="m:"+コード、text=JSON{away,d}、by／byName／at ===== */
 const CK_NEAR=100;
@@ -929,7 +942,7 @@ const ckList=code=>(DB.caselog||[]).filter(l=>l.kind==="利用者訪問"&&l.stat
 const ckLast=code=>{const l=ckList(code)[0];return l?l:null};
 const ckLastT=code=>{const l=ckLast(code);if(!l)return "";const n=daysFrom(String(new Date(l.at).toLocaleDateString("sv-SE")));return n===0?"今日 訪問済":"最終訪問 "+n+"日前"};
 const ckToday=code=>ckList(code).some(l=>new Date(l.at).toLocaleDateString("sv-SE")===today()&&String(l.by||"").toLowerCase()===String(myId()).toLowerCase());
-window.ckClient=async(code,b)=>{const j=lmRows().find(x=>x.code===code);if(!j)return;
+window.ckClient=async(code,b)=>{const j=lmRowEq(code);if(!j)return;
  if(ckToday(code)&&!await uiConfirm(lmName(j)+" 様は今日もうチェックインしています。もう一度記録しますか？"))return;
  const d=lmDist(j),away=d==null||d>CK_NEAR;lmKeepPop(code,b);try{beep(SND.checkin)}catch(e){}buzz(150);
  saveFast([{table:"caselog",row:{id:newId("ck"),case:"m:"+code,kind:"利用者訪問",text:JSON.stringify({away:away?1:0,d:d==null?"":Math.round(d)}),rec:"",by:myId(),byName:USER?USER.name:"デモ",at:new Date().toISOString()}}],away?"チェックインしました（家から離れた場所からなので印が付きます）":"チェックインしました")};
@@ -1003,7 +1016,7 @@ let RIX={k:"",byCl:{},byCode:{}};function rtIndex(){const R=DB.rentals||[],k=R.l
 function lmRent(j){const u=lmClient(j.code);if(!u)return null;const X=rtIndex(),seen=new Set(),rs=[];(X.byCl[u.id]||[]).concat(X.byCode[codeN(j.code)]||[]).forEach(r=>{if(!seen.has(r.id)&&r.state!=="削除"&&!rtStop(r)){seen.add(r.id);rs.push(r)}});if(!rs.length)return null;return {demo:rs.filter(rtDemoNow),on:rs.filter(r=>confDone(r)&&r.jflag!=="済"),all:rs}}
 const lmRentTag=j=>{const R=lmRent(j);if(!R)return "";return (R.on.length?`<span class="status st-ok" style="font-size:11px">🛏 契約${R.on.length}点</span> `:"")+(R.demo.length?`<span class="status st-warn" style="font-size:11px">🧪 デモ中</span>`:"")};
 const lmPriTag=j=>j.pri==="u"?`<span class="status st-alert" style="font-size:11px">🚨 至急</span> `:j.pri==="p"?`<span class="status st-warn" style="font-size:11px">📌 優先</span> `:"";
-function hospDead(uid){return (DB.hosp||[]).some(h=>h.client===uid&&h.state!=="削除"&&((hLast(h)||{}).dir==="死亡・解約"))}
+function hospDead(uid){return ixL("hosp","client",uid).some(h=>h.state!=="削除"&&((hLast(h)||{}).dir==="死亡・解約"))}
 function lmPend(){const P=[];lmRows().forEach(j=>{if(j.gone)return;const u=lmClient(j.code);if(!u)return;
  if(!j.goneNo&&(u.useState==="終了"||hospDead(u.id)))P.push({j,k:"gone",v:"",why:u.useState==="終了"?(k=>knEnded(k)?"ケアレンツで解約 "+k.end+(k.why?"（"+k.why+"）":""):"ケアレンツで利用終了")(knGet(u.code)):"入退院で死亡・解約"});
  });return P}
@@ -1022,9 +1035,9 @@ function lmPriErHtml(j){const er=lmEr(j);return `<div class="form" style="margin
 const lmUrgPush=(what,us,t)=>{if(!(isJimu()||(USER&&USER.role==="admin")))return;const me=myId();us.filter(u=>u&&u.email&&u.email!==me).forEach(u=>{persist([{table:"msgs",row:{id:newId("m"),req:dmKey(me,u.email),office:"",to:u.email,from:me,fromName:USER?USER.name:"デモ",text:"🚨 至急の訪問をお願いします（"+what+"）"+(t?"："+t:"")+"\n利用者マップの「📌行く」で確認できます。",at:new Date().toISOString(),read:""}}]).catch(()=>{})})};
 window.lmPriSet=async (code,k)=>{let t="";if(k){t=await uiPrompt((k==="u"?"🚨 至急":"📌 優先")+"の理由（ひとこと・空でも可）","");if(t===null)return;t=t.trim()}
  lmSet(code,{pri:k,priT:t,priBy:k?(USER?USER.name:"デモ"):"",priAt:k?today():""},null,k?"印を付けました":"印を外しました");
- if(k==="u"){const j=lmRows().find(x=>x.code===code);const st=j?lmStaff(j):"";lmUrgPush("利用者",(DB.users||[]).filter(u=>lmStaffName(u.name)===st),t)}};
-window.lmErAdd=(code,b)=>{const t=String(($("#le-er")||{}).value||"").trim();if(!t){toast("用事を入れてください");return}const d=String(($("#le-erd")||{}).value||"");const j=lmRows().find(x=>x.code===code)||{};lmSet(code,{er:lmEr(j).concat([{t,due:d,by:USER?USER.name:"デモ",at:today()}])},b,"用事を入れました")};
-window.lmErDone=(code,i,b)=>{const j=lmRows().find(x=>x.code===code)||{};const er=lmEr(j).slice();er.splice(i,1);const p={er};if(!er.length&&j.pri){p.pri="";p.priT=""}lmSet(code,p,b,!er.length&&j.pri?"済にしました（印も外しました）":"済にしました")};
+ if(k==="u"){const j=lmRowEq(code);const st=j?lmStaff(j):"";lmUrgPush("利用者",(DB.users||[]).filter(u=>lmStaffName(u.name)===st),t)}};
+window.lmErAdd=(code,b)=>{const t=String(($("#le-er")||{}).value||"").trim();if(!t){toast("用事を入れてください");return}const d=String(($("#le-erd")||{}).value||"");const j=lmRowEq(code)||{};lmSet(code,{er:lmEr(j).concat([{t,due:d,by:USER?USER.name:"デモ",at:today()}])},b,"用事を入れました")};
+window.lmErDone=(code,i,b)=>{const j=lmRowEq(code)||{};const er=lmEr(j).slice();er.splice(i,1);const p={er};if(!er.length&&j.pri){p.pri="";p.priT=""}lmSet(code,p,b,!er.length&&j.pri?"済にしました（印も外しました）":"済にしました")};
 function lmEdHtml(j){const can=lmCanSt(),cur=lmStaff(j),sts=[...new Set(lmStaffs().concat(LM_FIX.map(x=>x[0])).concat(stActive()).concat([cur]))].filter(x=>(x!=="（担当なし）"||x===cur)&&(!ST_GONE.includes(x)||x===cur));
  return `<div class="form" style="margin-top:8px;padding:8px 10px"><b>✏ 直す</b>
  <label>担当${can?"":"（事務・管理者だけ変えられます）"}<select id="le-st" ${can?"":"disabled"}>${sts.map(x=>`<option ${x===cur?"selected":""}>${esc(x)}</option>`).join("")}</select></label>
@@ -1036,7 +1049,7 @@ function lmEdHtml(j){const can=lmCanSt(),cur=lmStaff(j),sts=[...new Set(lmStaffs
  <label>🅿 駐車場<input id="le-pk" value="${esc(j.pk||"")}" placeholder="例：裏の空き地に停める"></label>
  <div style="display:flex;gap:6px;margin-top:6px"><button class="btn primary" type="button" onclick="lmEdSave('${j.code}',this)">保存</button><button class="btn" type="button" onclick="S.lmEd=false;render()">やめる</button></div>
  ${can?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;padding-top:8px;border-top:1px dashed var(--line)">${j.gone?"":`<button class="btn" type="button" onclick="uiConfirm('利用終了にします（グレー表示、'+GONE_DAYS+'日後に地図から消えます）').then(ok=>{if(ok)lmSet('${j.code}',{gone:today(),goneBy:USER?USER.name:'デモ',pri:'',er:[]},this,'利用終了にしました')})">利用終了にする</button>`}<button class="btn" type="button" style="color:var(--alert);border-color:var(--alert)" onclick="lmDel('${j.code}',this)">🗑 地図から消す</button><span class="meta">事務・管理者だけ</span></div>`:""}</div>`}
-window.lmEdSave=(code,b)=>{const v=id=>String(($("#"+id)||{}).value||"").trim();const j=lmRows().find(x=>x.code===code)||{};const p={k:v("le-k"),c:v("le-c"),b2:v("le-b2"),n:v("le-n"),pk:v("le-pk"),tm:v("le-tm"),edAt:today(),edBy:USER?USER.name:"デモ"};
+window.lmEdSave=(code,b)=>{const v=id=>String(($("#"+id)||{}).value||"").trim();const j=lmRowEq(code)||{};const p={k:v("le-k"),c:v("le-c"),b2:v("le-b2"),n:v("le-n"),pk:v("le-pk"),tm:v("le-tm"),edAt:today(),edBy:USER?USER.name:"デモ"};
  if(lmCanSt()){const st=v("le-st");if(st&&st!==lmStaff(j)){p.st=st;p.stFix=1}}S.lmEd=false;lmSet(code,p,b,"保存しました")};
 /* 居宅の用事・訪問の印（caselog kind=居宅用事、id="lo"+居宅id、case="o:"+居宅id） */
 function loAll(){const m={};(DB.caselog||[]).forEach(l=>{if(l.kind!=="居宅用事"||l.state==="削除")return;let j={};try{j=JSON.parse(l.text||"{}")}catch(e){}m[String(l.case||"").slice(2)]=j});return m}
@@ -1207,7 +1220,7 @@ function viewUmap(){const all=lmRows();const so=S.lmSo||(S.pos?"near":"staff"),f
   ${canImport()&&S.lmImp?`<button class="btn sm" type="button" onclick="S.lmImp=false;S.lmOpt=false;render()">📥 マイマップ取り込みを隠す</button>`:""}<button class="btn sm" type="button" onclick="S.lmOpt=false;render()">閉じる</button></div>`:""}
  ${lmPendHtml()}
  ${S.lmQ?`<div class="meta" style="margin-bottom:4px">「${esc(S.lmQ)}」を${S.lmQAll||!stE?"全員（"+all.length+"人）":esc(stE)+"さんの担当"}から検索 → <b>${lmFiltered().length}件</b>（区分の絞り込みは外しています）</div>`:""}
- ${S.lmFix?`<div class="notice" style="margin:4px 0;border:2px solid #e0a800">📍 <b>${esc(lmName(lmRows().find(x=>x.code===S.lmFix)||{}))} 様</b>の正しい場所を地図で押してください。<button class="btn sm" type="button" onclick="S.lmFix=null;render()">やめる</button></div>`:""}
+ ${S.lmFix?`<div class="notice" style="margin:4px 0;border:2px solid #e0a800">📍 <b>${esc(lmName(lmRowEq(S.lmFix)||{}))} 様</b>の正しい場所を地図で押してください。<button class="btn sm" type="button" onclick="S.lmFix=null;render()">やめる</button></div>`:""}
  ${wide?`<div style="display:grid;grid-template-columns:420px 1fr;gap:10px;align-items:start"><div id="lmList" class="lmside" style="overflow:auto;height:calc(100vh - 170px);min-height:500px">${lmListHtml()}</div>${mapHtml}</div>`:mode==="list"&&!S.lmFix?`<div id="lmList">${lmListHtml()}</div>`:mapHtml}`}
 function lmMini(j,act){const u=lmClient(j.code)||{},d=lmDist(j),st=lmStaff(j),A=lmAlerts(j);
  return `<div style="display:flex;gap:8px;align-items:center;padding:7px 4px;border-bottom:1px solid var(--line);cursor:pointer" onclick="${act}('${j.code}')"><span style="flex:none;width:28px;height:28px;border-radius:50%;background:${lmColor(j)};border:2px solid #fff;box-shadow:0 0 0 1px #bbb;display:grid;place-items:center;font-size:15px">${lmIcoHtml(lmStaffIco(st),20)}</span>
@@ -1236,7 +1249,7 @@ function vcCands(alts){const R=lmRows().filter(j=>!j.gone);return R.map(j=>{cons
 function vcShow(alts,list){let e=document.getElementById("vcBox");if(!e){e=document.createElement("div");e.id="vcBox";e.style.cssText="position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top,0px) + 70px);z-index:9500;background:var(--surface);border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.35);padding:10px 12px;max-width:520px;margin:0 auto";document.body.appendChild(e)}
  e.innerHTML=`<div style="display:flex;align-items:center;gap:6px"><b style="flex:1">🎤「${esc(alts[0]||"")}」の候補</b><button class="btn sm" type="button" onclick="lmVoice()">もう一度</button><button class="btn sm" type="button" onclick="vcClose()">×</button></div>${list.length?list.map(({j})=>`<div style="border-left:4px solid ${lmColor(j)};padding-left:4px;margin-top:4px">${lmMini(j,"vcPick")}</div>`).join(""):'<div class="meta" style="padding:10px 0">見つかりませんでした。名字だけ、または「町名＋名字」で話してみてください。</div>'}`}
 window.vcClose=()=>{const e=document.getElementById("vcBox");if(e)e.remove()};
-window.vcPick=code=>{vcClose();const j=lmRows().find(x=>x.code===code);if(j&&j.lat!=null)lmGo(code);else lmDetOpen(code)};
+window.vcPick=code=>{vcClose();const j=lmRowEq(code);if(j&&j.lat!=null)lmGo(code);else lmDetOpen(code)};
 let VC_REC=null;
 window.lmVoice=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){toast("この端末のブラウザは声の検索に対応していません。キーボードのマイクで入れてください");return}
  try{if(VC_REC)VC_REC.abort()}catch(e){}const r=new SR();VC_REC=r;r.lang="ja-JP";r.interimResults=false;r.maxAlternatives=5;
@@ -1249,11 +1262,11 @@ window.lmDoSearch=()=>{const inp=$("#lmq");const v=String(inp?inp.value:"").trim
 window.lmClearQ=()=>{S.lmQ="";S.lmSheet=false;S.lmAll=false;render()};
 window.lmModeSet=k=>{S.lmMode=k;try{localStorage.setItem("kyotaku-lm-mode",k)}catch(e){}render()};
 try{S.lmMode=localStorage.getItem("kyotaku-lm-mode")||"map"}catch(e){}
-window.lmGo=code=>{const j=lmRows().find(x=>x.code===code);if(!j)return;if(j.lat==null){toast("地図の位置がまだありません");lmDetOpen(code);return}
+window.lmGo=code=>{const j=lmRowEq(code);if(!j)return;if(j.lat==null){toast("地図の位置がまだありません");lmDetOpen(code);return}
  S.lmSheet=false;if(!lmIsWide()&&(S.lmMode||"map")!=="map"){S.lmMode="map";try{localStorage.setItem("kyotaku-lm-mode","map")}catch(e){}}S.lmGoto=code;render()};
 window.lmNoteT=()=>{S.lmHideNote=!S.lmHideNote;try{localStorage.setItem("kyotaku-lm-hidenote",S.lmHideNote?"1":"")}catch(e){}render()};
 try{S.lmHideNote=localStorage.getItem("kyotaku-lm-hidenote")==="1"}catch(e){}
-function lmDetHtml(){if(!S.lmDet)return "";const j=lmRows().find(x=>x.code===S.lmDet);if(!j){S.lmDet=null;return ""}const u=lmClient(j.code)||{},A=lmAlerts(j);
+function lmDetHtml(){if(!S.lmDet)return "";const j=lmRowEq(S.lmDet);if(!j){S.lmDet=null;return ""}const u=lmClient(j.code)||{},A=lmAlerts(j);
  const tel=(t,lb)=>String(t||"").trim()&&String(t).trim()!=="0"?`<a class="btn sm" style="padding:4px 10px" href="tel:${esc(String(t).replace(/[^\d+]/g,""))}">📞 <b>${lb}</b> ${esc(t)}</a>`:"";   /* 12/3 社長：誰の電話か分かるように「自宅」「連絡先」 */
  const row=(k,v)=>v?`<dt>${k}</dt><dd style="white-space:pre-wrap">${v}</dd>`:"";const o=u.office?DB.offices.find(x=>x.id===u.office):null;
  return `<div class="full" role="dialog" aria-modal="true" style="z-index:70"><div class="full-in"><div class="full-bar"><button class="btn" type="button" onclick="S.lmDet=null;render()">← 地図に戻る</button></div>
@@ -1274,7 +1287,7 @@ window.lmDetOpen=code=>{S.lmDet=code;S.lmPop=null;S.lmEd=false;render()};
 window.lmStGo=code=>{S.lmDet=code;S.lmPop=null;S.lmEd=true;render();setTimeout(()=>{const e=$("#le-st");if(e){e.scrollIntoView({block:"center"});e.focus()}},80)};   /* 11/30 社長：利用者の担当を変える */
 const lmFixSet=(code,lat,lng,b)=>lmSet(code,{lat:+(+lat).toFixed(6),lng:+(+lng).toFixed(6),fix:1,fixAt:today(),fixBy:USER?USER.name:"デモ"},b,"📍 位置を直しました");
 window.lmFixHere=async (code,b)=>{if(!S.pos){toast("現在地が取れていません。位置情報を許可してください");lmLocate();return}if(S.pos.acc&&S.pos.acc>60&&!await uiConfirm("現在地の誤差が大きいです（約"+Math.round(S.pos.acc)+"m）。このまま使いますか？"))return;
- if(!await uiConfirm("今いる場所を "+lmName(lmRows().find(x=>x.code===code)||{})+" 様の家の位置にします。よろしいですか？"))return;lmFixSet(code,S.pos.lat,S.pos.lng,b)};
+ if(!await uiConfirm("今いる場所を "+lmName(lmRowEq(code)||{})+" 様の家の位置にします。よろしいですか？"))return;lmFixSet(code,S.pos.lat,S.pos.lng,b)};
 window.lmFixMap=code=>{S.lmFix=code;S.lmDet=null;S.view="umap";render();toast("地図の正しい場所を押してください")};
 window.lmLocate=()=>{if(S.pos&&UMAP){UMAP.setView([S.pos.lat,S.pos.lng],17);return}
  if(!navigator.geolocation){toast("この端末では現在地が使えません");return}toast("現在地を調べています…");
@@ -1301,7 +1314,7 @@ async function drawUmap(){const el=$("#umap");if(!el)return;try{await loadLeafle
  setTimeout(lmStayGeo,1500);
  if(S.lmGoto){const mk=window.__lmMk[S.lmGoto];S.lmGoto=null;if(mk){UMAP.setView(mk.getLatLng(),17);setTimeout(()=>{try{mk.openPopup()}catch(e){}},50)}}
  if(S.lmReopen){const mk=window.__lmMk[S.lmReopen];S.lmReopen=null;if(mk)setTimeout(()=>{try{mk.openPopup()}catch(e){}},60)}
- if(S.lmFix){el.style.cursor="crosshair";UMAP.on("click",async e=>{const code=S.lmFix;if(!code)return;const j=lmRows().find(x=>x.code===code)||{};if(!await uiConfirm(lmName(j)+" 様の位置をここにしますか？"))return;S.lmFix=null;lmFixSet(code,e.latlng.lat,e.latlng.lng,null).then(()=>{S.lmDet=code;render()})})}}
+ if(S.lmFix){el.style.cursor="crosshair";UMAP.on("click",async e=>{const code=S.lmFix;if(!code)return;const j=lmRowEq(code)||{};if(!await uiConfirm(lmName(j)+" 様の位置をここにしますか？"))return;S.lmFix=null;lmFixSet(code,e.latlng.lat,e.latlng.lng,null).then(()=>{S.lmDet=code;render()})})}}
 /* 近くに来たら知らせる（アプリを開いている間。同じ人は1日1回） */
 function lmSeen(){try{const o=JSON.parse(localStorage.getItem("kyotaku-lm-seen")||"{}");return o.d===today()?o:{d:today(),c:{}}}catch(e){return {d:today(),c:{}}}}
 /* 通りがかりの知らせの範囲（11/12 社長）：営業は自分の担当だけ、営業サポート（兼務含む）は全員分。地図の画面のボタンでだれでも切り替えられる */
@@ -1319,7 +1332,7 @@ function lmNear(lat,lng){if(MODE==="setup"||(MODE==="live"&&!USER))return;const 
 function lmPopHtml(){if(!S.lmPop)return "";if(String(S.lmPop).startsWith("o:")){const oid=S.lmPop.slice(2),o=DB.offices.find(x=>x.id===oid);if(!o){S.lmPop=null;return ""}const j=loGet(oid);
  return `<div style="position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:60;width:min(440px,94vw);background:#fffbe6;border:3px solid ${j.pri==="u"?"#e60000":"#e0a800"};border-radius:16px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:12px 14px"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:17px">🏢 近くです：${esc(o.name)}</b><button class="btn sm" type="button" onclick="S.lmPop=null;render()">✕</button></div>
  <div style="font-size:16px;margin:6px 0;line-height:1.6">${[j.pri?(j.pri==="u"?"🚨 至急":"📌 優先")+(j.priT?"："+esc(j.priT):""):""].concat(j.er.map(e=>"📋 "+esc(e.t))).filter(Boolean).join("<br>")}</div><button class="btn primary" type="button" onclick="S.lmPop=null;S.view='visit';S.office='${o.id}';S.autoOpened='${o.id}';render()">居宅を開く</button></div>`}
- const j=lmRows().find(x=>x.code===S.lmPop);if(!j){S.lmPop=null;return ""}const A=lmAlerts(j),d=lmDist(j);
+ const j=lmRowEq(S.lmPop);if(!j){S.lmPop=null;return ""}const A=lmAlerts(j),d=lmDist(j);
  return `<div style="position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:60;width:min(440px,94vw);background:#fffbe6;border:3px solid #e0a800;border-radius:16px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:12px 14px">
  <div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:17px">📍 近くです：${esc(lmName(j))} 様</b><button class="btn sm" type="button" onclick="S.lmPop=null;render()">✕</button></div>
  <div class="meta">${esc(lmStaff(j))}${d!=null?" ・ "+lmDistT(d):""}${ckLastT(j.code)?" ・ "+ckLastT(j.code):""}</div>
@@ -2111,7 +2124,7 @@ async function tagRead(rid,inp){const f=inp.files[0];inp.value="";if(!f)return;l
  if(!d&&MODE!=="live")d={mk:"（デモ）○○メーカー",nm:"歩行器",md:"AB-123",no:"K-0456",ta:""};
  tagForm(rid,d||{},false)}
 function tagForm(rid,d,busy){let e=document.getElementById("tagBox");if(!e){e=document.createElement("div");e.id="tagBox";e.style.cssText="position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;padding:12px";document.body.appendChild(e)}
- const fc=TAGC[rid]||(/^c\d/.test(rid)?rid.slice(1).split("-")[0]:""),r=(DB.rentals||[]).find(x=>x.id===rid)||(fc?{cname:lmName(lmRows().find(x=>x.code===fc)||{code:fc}),item:"新しく持っていった品（台帳はまだ）"}:{}),t=d||tagOf(rid)||{},F=(k,l)=>`<label>${l}<input id="tg-${k}" value="${esc(t[k]||"")}"></label>`;
+ const fc=TAGC[rid]||(/^c\d/.test(rid)?rid.slice(1).split("-")[0]:""),r=(DB.rentals||[]).find(x=>x.id===rid)||(fc?{cname:lmName(lmRowEq(fc)||{code:fc}),item:"新しく持っていった品（台帳はまだ）"}:{}),t=d||tagOf(rid)||{},F=(k,l)=>`<label>${l}<input id="tg-${k}" value="${esc(t[k]||"")}"></label>`;
  e.innerHTML=`<div class="form" style="max-width:460px;width:100%;max-height:90vh;overflow:auto"><b>🏷 タグの読み取り</b><div class="meta">${esc(String(r.cname||"").replace(/\\s*様$/,""))} 様・${esc(r.item||"")}</div>
  ${busy?`<div class="progress"><span class="spin"></span><span id="tagMsg">AIで読み取り中…</span></div>`:`<div class="meta">読み取った内容を確かめて、違うところは直してください。写真は保存しません。</div>${F("mk","メーカー")}${F("nm","品名")}${F("md","型番・品番")}${F("no","管理番号・製造番号")}${F("ta","TAISコード")}
  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="button" onclick="tagSave('${rid}')">保存</button><button class="btn" type="button" onclick="tagScan('${rid}')">撮り直す</button><button class="btn" type="button" onclick="document.getElementById('tagBox').remove()">やめる</button></div>`}</div>`}
@@ -2446,7 +2459,7 @@ function rtLedger(){const rs=rtList(),st=rtStaffs();
  <div id="rtImp">${S.rtImp||""}</div>
  ${rtAddBar()}
  ${(S.rf||"hot")==="hot"?(c=>`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="btn sm ${S.rwK?"":"primary"}" type="button" onclick="S.rwK='';render()">すべて</button>${RT_LATE.map(L=>{const v=c[L[0]];return v?`<button class="btn sm ${S.rwK===L[0]?"primary":""}" type="button" style="${v.red&&S.rwK!==L[0]?"border-color:#c0392b;color:#c0392b":""}" onclick="S.rwK='${L[0]}';render()">${L[1]} ${esc(L[2].replace(/！$/,""))} ${v.n}${v.red?`（赤 ${v.red}）`:""}</button>`:""}).join("")}</div>`)(rtLateSum()):""}
- ${/^tg/.test(S.rf||"")?(L=>L.length?`<div class="form" style="padding:8px 10px;margin-bottom:8px"><b>🏷 台帳にまだ行がないタグ ${L.length}件</b><div class="meta">営業が利用者のところで読んだ品です。台帳に行を作ったら、その行で同じタグを読み直してください。</div>${L.map(l=>{let t={};try{t=JSON.parse(l.text||"{}")}catch(e){}const code=String(l.case).slice(2),j=lmRows().find(x=>x.code===code);return `<div style="padding:4px 0;border-top:1px solid var(--line)"><b>${esc(j?lmName(j):code)}</b> 様　${esc(freeTagLine(t))} <span class="meta">${esc(l.byName||"")} ${esc(md(String(l.at||"").slice(0,10)))}</span></div>`}).join("")}</div>`:"")((DB.caselog||[]).filter(l=>l.kind==="タグ"&&l.state!=="削除"&&String(l.case||"").startsWith("m:"))):""}
+ ${/^tg/.test(S.rf||"")?(L=>L.length?`<div class="form" style="padding:8px 10px;margin-bottom:8px"><b>🏷 台帳にまだ行がないタグ ${L.length}件</b><div class="meta">営業が利用者のところで読んだ品です。台帳に行を作ったら、その行で同じタグを読み直してください。</div>${L.map(l=>{let t={};try{t=JSON.parse(l.text||"{}")}catch(e){}const code=String(l.case).slice(2),j=lmRowEq(code);return `<div style="padding:4px 0;border-top:1px solid var(--line)"><b>${esc(j?lmName(j):code)}</b> 様　${esc(freeTagLine(t))} <span class="meta">${esc(l.byName||"")} ${esc(md(String(l.at||"").slice(0,10)))}</span></div>`}).join("")}</div>`:"")((DB.caselog||[]).filter(l=>l.kind==="タグ"&&l.state!=="削除"&&String(l.case||"").startsWith("m:"))):""}
  <div class="rtw"><table class="rt"><thead><tr><th>納品日</th><th>利用者</th><th>品目</th><th>居宅</th><th>担当</th><th>進み具合</th><th>要注意</th></tr></thead><tbody>
  ${rs.slice(0,S.rtAll?5000:300).map(r=>{const a=rtAlerts(r);const dd=dmDay(r);return `<tr onclick="S.rtOpen='${r.id}';render()" style="${rtStop(r)?"opacity:.5;background:#f2f2f2":dd>=7?"background:#ffebee":dd>=5?"background:#fff3e0":""}"><td class="num">${dmTag(r)?dmTag(r)+"<br>":""}${rtStop(r)?`<span class="ac o">${esc(r.jflag)}</span> `:""}${esc(isD(r.deliv)?r.deliv.slice(2).replace(/-/g,"/"):r.deliv||"")}</td><td><b>${esc(r.cname||"")}</b></td><td>${esc(r.item||"")}${(t=>t?`<div style="font-size:11px;color:#00838f;white-space:nowrap" title="${esc(tagLine(r.id))}">🏷 ${esc(t.md||t.nm||"タグ済")}</div>`:"")(tagOf(r.id))}</td><td style="max-width:150px;overflow:hidden;text-overflow:ellipsis" title="${esc(r.officeName||"")}">${esc(String(r.officeName||"").replace(/居宅介護支援事業所|居宅介護支援センター|介護支援センター|ケアプランセンター/g,"").trim()||r.officeName||"")}</td><td>${esc(r.staff||"")}</td><td>${rtProgHtml(r)}</td><td>${rtLateHtml(r)||rtWarn(a)}</td></tr>`}).join("")}
  </tbody></table></div>${rs.length>300&&!S.rtAll?`<button class="btn sm" type="button" style="margin-top:6px" onclick="S.rtAll=true;render()">すべて表示（${rs.length}件）</button>`:""}`}
@@ -2561,9 +2574,9 @@ function rtLateBox(){if(!RT_LATE_SHOW)return "";if(!(isJimu()||(USER&&USER.role=
 /* やること：自分の担当のデモ中の品（タグの読み取り・地図）11/11 */
 function myDemoBox(){const L=(DB.rentals||[]).filter(r=>r.state!=="削除"&&!rtStop(r)&&rtDemoNow(r)&&mineRec(r)).sort((a,b)=>String(a.deliv).localeCompare(String(b.deliv)));if(!L.length)return "";
  return `<div class="form" style="margin-bottom:10px;border-color:var(--accent)"><b>🧪 デモ中の品 ${L.length}件</b> <span class="meta">タグを読むと型番・管理番号が台帳に残ります</span>
- ${L.map(r=>{const cid=rtCliId(r),u=cid?clientOf(cid):null,j=u&&u.code?lmRows().find(x=>codeN(x.code)===codeN(u.code)):null,t=tagOf(r.id);
+ ${L.map(r=>{const cid=rtCliId(r),u=cid?clientOf(cid):null,j=u&&u.code?lmRowN(u.code):null,t=tagOf(r.id);
   return `<div style="border-top:1px solid var(--line);padding:6px 0;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:160px"><b>${esc(String(r.cname||"").replace(/\s*様$/,""))} 様</b> ・ ${esc(r.item||"")} <span class="meta">${isD(r.deliv)?md(r.deliv)+"〜（"+(daysFrom(r.deliv)+1)+"日目）":""}</span>${t?`<div class="meta">${esc(tagLine(r.id))}</div>`:""}</div><button class="btn sm ${t?"":"primary"}" type="button" style="padding:3px 10px" onclick="tagScan('${r.id}')">🏷 ${t?"読み直す":"タグを読む"}</button>${j&&j.lat!=null?`<button class="btn sm" type="button" style="padding:3px 10px" onclick="S.view='umap';lmGo('${j.code}')">🗺 地図</button>`:""}</div>`}).join("")}</div>`}
-function ctGoBox(){const row=(r,red)=>{const cid=rtCliId(r),u=cid?clientOf(cid):null,j=u&&u.code?lmRows().find(x=>codeN(x.code)===codeN(u.code)):null,d=rtCtDays(r);
+function ctGoBox(){const row=(r,red)=>{const cid=rtCliId(r),u=cid?clientOf(cid):null,j=u&&u.code?lmRowN(u.code):null,d=rtCtDays(r);
   return `<div class="logi ${red?"over":""}"><b>🚗 契約に行く：${esc(r.cname||"")} 様</b> <span class="meta">${esc([r.item,r.officeName].filter(Boolean).join("・"))}${d!=null?" ・ 持ち出し "+d+"日目":""}${red?" ・ 行く人 "+esc(rtCtGoer(r)||"未定")+(rtCtStaff(r)&&rtCtGoer(r)!==rtCtStaff(r)?"（担当 "+esc(rtCtStaff(r))+"）":""):rtCtStaff(r)&&rtCtGoer(r)!==rtCtStaff(r)?" ・ 担当 "+esc(rtCtStaff(r))+" から依頼":""}</span>${j&&j.lat!=null?` <button class="btn sm" type="button" style="padding:2px 8px" onclick="S.view='umap';lmGo('${j.code}')">🗺</button>`:""}</div>`};
  const A=ctGoList(false),B=(isJimu()||(USER&&USER.role==="admin"))&&MODE==="live"?ctGoList(true):[];
  return (A.length?`<div class="section-t"><h2 style="font-size:16px">🚗 契約に行く</h2><span class="meta">${A.length}件</span></div><div class="log">${A.map(r=>row(r,(rtCtDays(r)||0)>=3)).join("")}</div>`:"")
@@ -2756,16 +2769,16 @@ window.lmOnlyGo=async b=>{const L=lmOnly();if(!L.length)return;
  try{for(let i=0;i<ops.length;i+=100)await persist(ops.slice(i,i+100));impLog("マップから利用者を足す","");toast(L.length+"人 を足しました。入退院の「⋯」→「未登録をつなぐ」も押してください");render()}catch(e){if(b&&b.tagName)b.disabled=false;toast("足せませんでした："+errText(e))}};
 /* 11/30 社長：アプリで追加した人を地図に出す（住所から位置を出して、地図のタップで直せる） */
 let CLMAP=null,CLMK=null;
-function clMapHtml(u){const j=lmRows().find(x=>x.code===pcode(u));
+function clMapHtml(u){const j=lmRowEq(pcode(u));
  return `<div class="form" style="padding:8px 10px;margin:8px 0">${j?`<b>📍 地図に出ています</b> <button class="btn sm" type="button" onclick="clMapOpen('${u.id}')">位置を直す</button>`:`<b>📍 まだ地図に出ていません</b> <button class="btn sm primary" type="button" onclick="clMapOpen('${u.id}')">📍 地図に出す</button>`}
  ${S.clMap===u.id?`<div class="meta" style="margin-top:6px">地図をタップするか、ピンを動かして家の場所に合わせてください。</div><div id="clmap" style="height:300px;border-radius:10px;border:1px solid var(--line);margin-top:4px"></div><div style="display:flex;gap:6px;margin-top:6px"><button class="btn primary" type="button" onclick="clMapSave('${u.id}',this)">この場所で保存</button><button class="btn" type="button" onclick="S.clMap=null;render()">やめる</button></div>`:""}</div>`}
 window.clMapOpen=async id=>{S.clMap=id;render();try{await loadLeaflet()}catch(e){toast(errText(e));return}
- const u=DB.clients.find(x=>x.id===id),el=$("#clmap");if(!u||!el)return;const j=lmRows().find(x=>x.code===pcode(u));let c=j&&j.lat!=null?[+j.lat,+j.lng]:null,z=18;
+ const u=DB.clients.find(x=>x.id===id),el=$("#clmap");if(!u||!el)return;const j=lmRowEq(pcode(u));let c=j&&j.lat!=null?[+j.lat,+j.lng]:null,z=18;
  if(!c&&u.addr&&MODE==="live"){try{const d=await api("geo",{addrs:[u.addr]}),g=d.res&&d.res[0];if(g&&isFinite(g.lat))c=[+g.lat,+g.lng]}catch(e){}}
  if(!c){c=S.pos?[S.pos.lat,S.pos.lng]:HQ?[HQ.lat,HQ.lng]:[34.49,133.36];z=15}
  const el2=$("#clmap");if(!el2)return;try{CLMAP&&CLMAP.remove()}catch(e){}CLMAP=L.map(el2).setView(c,z);L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(CLMAP);
  CLMK=L.marker(c,{draggable:true}).addTo(CLMAP);CLMAP.on("click",e=>CLMK.setLatLng(e.latlng));setTimeout(()=>{try{CLMAP.invalidateSize()}catch(e){}},100)};
-window.clMapSave=async(id,b)=>{if(!CLMK)return;const u=DB.clients.find(x=>x.id===id);if(!u)return;const ll=CLMK.getLatLng(),code=pcode(u),j=lmRows().find(x=>x.code===code);
+window.clMapSave=async(id,b)=>{if(!CLMK)return;const u=DB.clients.find(x=>x.id===id);if(!u)return;const ll=CLMK.getLatLng(),code=pcode(u),j=lmRowEq(code);
  const nj=Object.assign(j?lmClean(j):{},{nm:String(u.name||"").replace(/\s*様$/,""),lat:+ll.lat.toFixed(6),lng:+ll.lng.toFixed(6),fix:1,addr:u.addr||"",app:1});if(u.staff&&!(j&&j.stFix)){nj.st=u.staff}
  if(b)b.disabled=true;
  try{await persist([{table:"caselog",row:{id:"lm"+code,case:"m:"+code,kind:"地図",text:JSON.stringify(nj),state:"",rec:"",by:myId(),byName:USER?USER.name:"デモ",at:new Date().toISOString()}}]);S.clMap=null;try{CLMAP&&CLMAP.remove()}catch(e){}CLMAP=null;buzz(60);toast("地図に出しました");render()}
@@ -2828,7 +2841,7 @@ function kcOldAdds(){const RA=kcActRentals(),rc=new Set(RA.map(r=>codeN(r.code))
  return DB.clients.filter(u=>/^c\d/.test(String(u.id))&&u.code&&!u.billMonth&&u.useState!=="終了"&&(!kcNewCode(u.code)||(!rc.has(codeN(u.code))&&!rn.has(pnorm(String(nmBare(u.name)).replace(/^\S+\s+/,"").replace(/\s*様$/,"")))&&!rn.has(pnorm(String(u.name).replace(/^\S+\s+/,"").replace(/\s*様$/,"")))&&!rn.has(pnorm((String(u.name).replace(/\s*様$/,"").split(/[\s　]+/)[1])||""))&&!(k=>k&&k.s&&!knEnded(k))(knGet(u.code)))))}
 window.kcCleanOld=async b=>{const L=kcOldAdds();if(!L.length){toast("片付ける人はいません");return}
  if(!await uiConfirm("顧客マスタの取り込みで増えた、請求も最近の台帳もない人が "+L.length+"人います（昔の解約の人）。\n「終了」にして、地図にも出さないようにします。よろしいですか？\n（利用者一覧の「終了した人」に残ります）"))return;b.disabled=true;
- const ops=[];L.forEach(u=>{ops.push({table:"clients",row:{id:u.id,useState:"終了"}});const j=lmRows().find(x=>codeN(x.code)===codeN(u.code));if(j){const nj=Object.assign(lmClean(j),{gone:today(),goneBy:USER?USER.name:"デモ",goneWhy:"昔の解約",goneHide:1});ops.push({table:"caselog",row:{id:"lm"+j.code,case:"m:"+j.code,kind:"地図",text:JSON.stringify(nj),state:"",rec:"",by:myId(),byName:USER?USER.name:"デモ",at:new Date().toISOString()}})}});
+ const ops=[];L.forEach(u=>{ops.push({table:"clients",row:{id:u.id,useState:"終了"}});const j=lmRowN(u.code);if(j){const nj=Object.assign(lmClean(j),{gone:today(),goneBy:USER?USER.name:"デモ",goneWhy:"昔の解約",goneHide:1});ops.push({table:"caselog",row:{id:"lm"+j.code,case:"m:"+j.code,kind:"地図",text:JSON.stringify(nj),state:"",rec:"",by:myId(),byName:USER?USER.name:"デモ",at:new Date().toISOString()}})}});
  try{for(let i=0;i<ops.length;i+=100)await persist(ops.slice(i,i+100));toast(L.length+"人を終了にしました");render()}catch(e){b.disabled=false;toast("できませんでした："+errText(e))}};
 function kcMakeMas(){masPoolSave();const M=S.kcMas||[],ops=[],now=today().slice(0,7);let add=0,upd=0;
  const RA=kcActRentals(),rc=new Set(RA.map(r=>codeN(r.code)).filter(Boolean)),rn=new Set(RA.map(r=>pnorm(String(r.cname||"").replace(/様$/,""))).filter(Boolean));
@@ -2913,7 +2926,9 @@ function krClBox(){if(!canImport())return "";const pl=S.kcPlan,nf=pl?Object.entr
    text=JSON{m 契約年月, s 初回レンタル開始日, end 全解約日, why 中止理由, it:[{c 契約NO,n 商品名,s 開始,e 解約日,y 理由}], ms 新規を入れた日, ce 解約を入れた日} ===== */
 const knD=v=>{let t=xd(v);{const w=String(t).normalize("NFKC").trim().match(/^([RHrh])\s*(\d{1,2})\D(\d{1,2})\D(\d{1,2})/);if(w)t=((/[Rr]/.test(w[1])?2018:1988)+ +w[2])+"-"+w[3]+"-"+w[4]}   /* 和暦 R8/11/4 */const m=String(t).normalize("NFKC").match(/^(\d{4})\D(\d{1,2})\D(\d{1,2})/);return m?m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0"):""};
 const knM=v=>{const s=String(v==null?"":v).normalize("NFKC").trim();if(/^\d{6}$/.test(s))return s.slice(0,4)+"-"+s.slice(4);if(typeof v==="number"&&v>20000&&v<80000)return xd(v).slice(0,7);const m=s.match(/(\d{4})\D{0,2}(\d{1,2})/);return m?m[1]+"-"+m[2].padStart(2,"0"):""};
-function knGet(code){let v=null;(DB.caselog||[]).forEach(l=>{if(l.kind==="契約"&&(l.case==="k:"+code||codeN(String(l.case).slice(2))===codeN(code))&&l.state!=="削除"){try{v=JSON.parse(l.text||"{}")}catch(e){}}});return v}
+/* 12/17 固まる対策：契約の記録を顧客コードごとに索引（同じ人は後の行が有効＝前と同じ） */
+let KNX=null;function knGet(code){const a=DB.caselog||[];if(!(KNX&&KNX.t===IX_T&&KNX.a===a&&KNX.n===a.length)){const m=new Map();a.forEach(l=>{if(l&&l.kind==="契約"&&l.state!=="削除")m.set(codeN(String(l.case).slice(2)),l)});KNX={t:IX_T,a,n:a.length,m};if(!IX_Q){IX_Q=true;setTimeout(ixTick,0)}}
+ const l=KNX.m.get(codeN(code));if(!l)return null;try{return JSON.parse(l.text||"{}")}catch(e){return null}}
 const knEnded=k=>!!(k&&k.end&&!(k.s&&k.s>k.end));
 function knLines(u){const k=u&&u.code?knGet(u.code):null;if(!k)return [];const L=[];
  if(k.m||k.s)L.push(["新規契約",[k.m?k.m.replace("-","年")+"月":"",k.s?"初回開始 "+k.s:""].filter(Boolean).join(" ・ ")]);
@@ -3078,7 +3093,7 @@ window.clSave=async(id,b)=>{const town=$("#cl-town").value.trim(),nm=$("#cl-name
  const row={id:id||newId("u"),name,office:o?o.id:"",cm:$("#cl-cm").value,lv:$("#cl-lv").value,items:$("#cl-items").value.trim(),addr:$("#cl-addr").value.trim(),tel:$("#cl-tel").value.trim(),staff:$("#cl-st").value};
  {const pk=S.clPick,cd=String(($("#cl-code")||{}).value||"").trim();if(!id&&pk&&pk.code===cd){Object.assign(row,{code:pk.code,kana:pk.kana||"",town:pk.town||"",zip:pk.zip||"",tel2:pk.tel2||"",payWay:pk.payWay||"",payOrg:pk.payOrg||"",useState:"利用中"});if(!row.id.startsWith("c"))row.id="c"+pk.code}S.clPick=null}   /* 12/17 顧客マスタから入れた人は顧客コード付きで登録 */
  if(!id){row.status="ok";row.recent="アプリで登録（"+today()+" "+(USER?USER.name:"デモ")+"）"}
- b.disabled=true;try{await persist([{table:"clients",row}]);if(!id){toast("利用者を登録しました。地図に出す場所を決めてください");S.clOpen=row.id;render();setTimeout(()=>clMapOpen(row.id),150)}else{const j=lmRows().find(x=>x.code===pcode(row));if(j&&(j.st!==row.staff||j.nm!==name.replace(/\s*様$/,"")))lmSet(j.code,{st:row.staff,stFix:1,nm:name.replace(/\s*様$/,"")},null,"保存しました");else toast("保存しました");S.clOpen=null;render()}}catch(e){b.disabled=false;toast("保存できませんでした："+errText(e))}};
+ b.disabled=true;try{await persist([{table:"clients",row}]);if(!id){toast("利用者を登録しました。地図に出す場所を決めてください");S.clOpen=row.id;render();setTimeout(()=>clMapOpen(row.id),150)}else{const j=lmRowEq(pcode(row));if(j&&(j.st!==row.staff||j.nm!==name.replace(/\s*様$/,"")))lmSet(j.code,{st:row.staff,stFix:1,nm:name.replace(/\s*様$/,"")},null,"保存しました");else toast("保存しました");S.clOpen=null;render()}}catch(e){b.disabled=false;toast("保存できませんでした："+errText(e))}};
 /* ===== 入退院管理（紙の「入退院管理表」と同じ項目） ===== */
 const HM_KIND=["入院","入所","ショート","ロングショート"],HM_FAX=["","済","自社"],HM_PICK=["","解約","死亡"];
 const hmName=h=>{const u=h.client?clientOf(h.client):null;return u?nmOnly(u.name):(h.clientName||"")};
@@ -3277,7 +3292,7 @@ function hmLinkBox(){const L=S.hmLinkLeft;if(!L||!L.length)return "";const H=id=
  return `<div class="notice" style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:8px"><b>🔗 自動でつなげなかった ${L.length}件</b><button class="btn sm" type="button" onclick="S.hmLinkLeft=null;render()">閉じる</button></div><div class="meta">「✏ 詳細」で利用者を候補から選び直して保存すると、つながります。新規の方は利用者一覧に登録されるまでこのままで大丈夫です。</div>
  ${L.map(x=>{const h=H(x.id);if(!h||h.client)return "";return `<div style="display:flex;gap:8px;align-items:center;padding:4px 0;border-top:1px solid var(--line)"><b>${esc(hmNm(h))}</b><span class="meta">${esc(x.why)}</span>${!x.why.startsWith("同じ")&&mapPick(h.clientName)?`<button class="btn sm primary" type="button" style="margin-left:auto" onclick="hmMapLink('${h.id}',this)">🗺 マップの人でつなぐ</button>`:""}<button class="btn sm" type="button" style="${!x.why.startsWith("同じ")&&mapPick(h.clientName)?"":"margin-left:auto"}" onclick="S.hmOpen='${h.id}';render()">✏ 詳細</button></div>`}).join("")}</div>`}
 const hmMapOpts=()=>lmOnly().map(j=>`<option value="${esc(String(j.nm||"").trim())}（マップ ${esc(j.code)}）">`).join("");
-window.hmCliPick=async el=>{{const m=String(el.value||"").match(/（マップ (\S+)）$/);if(m){const j=lmRows().find(x=>x.code===m[1]);if(j){try{const cid=await mapEnsure(j);el.dataset.cid=cid;el.value=String(j.nm||"").trim().split(/[\s　]+/).slice(-2).join(" ");toast("マップの情報で利用者一覧に登録しました")}catch(e){toast("登録できませんでした："+errText(e))}}return}}const v=el.value.trim(),u=v?findClient(v):null;const nm=x=>vfold(x).replace(/[\s　]/g,"").replace(/様$/,"");if(!u||!(/（/.test(v)||nm(u.name)===nm(v))){el.dataset.cid="";return}
+window.hmCliPick=async el=>{{const m=String(el.value||"").match(/（マップ (\S+)）$/);if(m){const j=lmRowEq(m[1]);if(j){try{const cid=await mapEnsure(j);el.dataset.cid=cid;el.value=String(j.nm||"").trim().split(/[\s　]+/).slice(-2).join(" ");toast("マップの情報で利用者一覧に登録しました")}catch(e){toast("登録できませんでした："+errText(e))}}return}}const v=el.value.trim(),u=v?findClient(v):null;const nm=x=>vfold(x).replace(/[\s　]/g,"").replace(/様$/,"");if(!u||!(/（/.test(v)||nm(u.name)===nm(v))){el.dataset.cid="";return}
  el.dataset.cid=u.id;el.value=cliBare(u);const o=DB.offices.find(x=>x.id===clOffice(u)),cm=DB.cms.find(c=>c.id===u.cm),set=(k,x)=>{const f=$("#hm-"+k);if(f&&x)f.value=x};
  set("officeName",o?o.name:"");set("cmName",cm?cm.name:"");set("staffName",stUni(u.staff||""))};
 window.hmSave=async(id,b)=>{const row={id:id||newId("h")},h0=id?(DB.hosp||[]).find(x=>x.id===id):null;HM_F.forEach(([k])=>{const el=$("#hm-"+k);if(el)row[k]=el.value.trim()});
@@ -3376,7 +3391,7 @@ function jMsgBox(sales){return `<details><summary></summary>
   <div><button class="btn primary" type="button" onclick="msgSend('new','','',this)">送る</button></div></details>`}
 /* ===== 入院情報（CMさんからの知らせ・事務からの登録。利用者ごとに入院中・入院期間を持つ） ===== */
 const hospOpen=h=>h.state!=="削除"&&h.state!=="確認待ち"&&h.state!=="退院"&&h.state!=="引上げ"&&!h.outDate&&!h.pickKind;
-const hospOf=uid=>(DB.hosp||[]).filter(h=>h.client===uid&&hospOpen(h)).sort((a,b)=>String(b.inDate).localeCompare(String(a.inDate)))[0]||null;
+const hospOf=uid=>ixL("hosp","client",uid).filter(h=>hospOpen(h)).sort((a,b)=>String(b.inDate).localeCompare(String(a.inDate)))[0]||null;
 const md=x=>x?String(x).slice(5).replace("-","/").replace(/^0/,""):"";
 const dayN=x=>{if(!x)return 0;const d=Math.floor((new Date(today()+"T00:00:00")-new Date(x+"T00:00:00"))/864e5)+1;return isNaN(d)?0:d};
 function hospLine(h){const dd=h.outPlan?Math.round((new Date(h.outPlan+"T00:00:00")-new Date(today()+"T00:00:00"))/864e5):99,soon=dd>=0&&dd<=3;
@@ -3984,7 +3999,7 @@ function npAuto(d,em,nm){const me=String(em||"").toLowerCase(),mine=x=>String(x|
  if(vis.length)L.push("■ 訪問 "+[...new Set(vis.map(v=>offN(v.office)).filter(Boolean))].length+"件\n"+vis.map(v=>"・"+new Date(v.at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})+" "+offN(v.office)+(v.away==="1"?"（離れた場所から）":"")+npSent(v)).join("\n"));
  if(recs.length)L.push("■ 面談・電話 "+recs.length+"件\n"+recs.map(r=>"・"+(r.kind==="電話"?"📞":r.kind==="メモ"?"📝":"🗣")+" "+offN(r.office)+(r.party==="利用者"?"（"+recCliLabel(r)+"）":"")+"："+firstLine(r.text).slice(0,60)).join("\n"));
  const cks=(DB.caselog||[]).filter(l=>l.kind==="利用者訪問"&&l.state!=="削除"&&mine(l.by)&&day(l.at)).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
- if(cks.length)L.push("■ 訪問した利用者 "+cks.length+"件\n"+cks.map(l=>{const j=lmRows().find(x=>"m:"+x.code===l.case);let t={};try{t=JSON.parse(l.text||"{}")}catch(e){}return "・"+new Date(l.at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})+" "+(j?lmName(j)+" 様":"利用者")+(t.cal?"（📅カレンダー）":"")+(t.away?"（離れた場所から）":"")+npSent(l)}).join("\n"));
+ if(cks.length)L.push("■ 訪問した利用者 "+cks.length+"件\n"+cks.map(l=>{const j=(String(l.case||"").startsWith("m:")?lmRowEq(String(l.case).slice(2)):undefined);let t={};try{t=JSON.parse(l.text||"{}")}catch(e){}return "・"+new Date(l.at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})+" "+(j?lmName(j)+" 様":"利用者")+(t.cal?"（📅カレンダー）":"")+(t.away?"（離れた場所から）":"")+npSent(l)}).join("\n"));
  const pcs=pcVisits(d).filter(v=>mine(v.by)).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
  if(pcs.length)L.push("■ ほかの場所 "+pcs.length+"件\n"+pcs.map(v=>"・"+new Date(v.at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})+" "+pcLbl(v.t)+" "+v.nm+(v.away?"（離れた場所から）":"")+npSent(v)+(v.memo?"："+firstLine(v.memo).slice(0,60):"")).join("\n"));
  if(sd.length)L.push("■ 済ませた予定 "+sd.length+"件\n"+sd.map(x=>"・"+(x.time?x.time+" ":"")+String(x.text||x.kind||"").slice(0,50)).join("\n"));
@@ -3993,7 +4008,7 @@ function npAuto(d,em,nm){const me=String(em||"").toLowerCase(),mine=x=>String(x|
 /* 12/3 社長：日報（社長の「全員の」だけ）に 8:00〜19:00 の1日の線。チェックインを時刻の位置に点で置き、1時間以上空いた所を色で見せる */
 function npEvents(d,em,nm){const me=String(em||"").toLowerCase(),mine=x=>String(x||"").toLowerCase()===me,day=x=>x&&new Date(x).toLocaleDateString("sv-SE")===d,E=[],offN=id=>{const o=DB.offices.find(x=>x.id===id);return o?o.name:""};
  (DB.visits||[]).filter(v=>mine(v.staff)&&day(v.at)).forEach(v=>E.push({at:v.at,c:"#1565c0",t:"居宅 "+offN(v.office)}));
- (DB.caselog||[]).filter(l=>l.kind==="利用者訪問"&&l.state!=="削除"&&mine(l.by)&&day(l.at)).forEach(l=>{const j=lmRows().find(x=>"m:"+x.code===l.case);E.push({at:l.at,c:"#ef6c00",t:(j?lmName(j)+" 様":"利用者")})});
+ (DB.caselog||[]).filter(l=>l.kind==="利用者訪問"&&l.state!=="削除"&&mine(l.by)&&day(l.at)).forEach(l=>{const j=(String(l.case||"").startsWith("m:")?lmRowEq(String(l.case).slice(2)):undefined);E.push({at:l.at,c:"#ef6c00",t:(j?lmName(j)+" 様":"利用者")})});
  pcVisits(d).filter(v=>mine(v.by)).forEach(v=>E.push({at:v.at,c:"#6a1b9a",t:pcLbl(v.t)+" "+v.nm}));
  return E.map(e=>Object.assign(e,{m:(x=>x.getHours()*60+x.getMinutes())(new Date(e.at))})).sort((a,b)=>a.m-b.m)}
 function npLine(d,em,nm){const E=npEvents(d,em,nm),S0=480,S1=1140,W=S1-S0,pct=m=>Math.max(0,Math.min(100,(m-S0)/W*100)),hm=m=>Math.floor(m/60)+":"+String(m%60).padStart(2,"0");
@@ -4081,7 +4096,7 @@ window.fdToSched=async(fi,ei,b)=>{const f=FOUND[fi];const e=f&&f.events[ei];if(!
  try{await persist([{table:"sched",row}]);e.inApp=true;toast("アプリの予定に入れました（"+row.kind+"）");render()}catch(err){if(b)b.disabled=false;toast("保存できませんでした："+errText(err))}};
 /* ===== 記録の相手（ケアマネ／利用者・家族／その他） ===== */
 const PARTIES=[["ケアマネ","ケアマネ"],["利用者","利用者・家族"],["その他","その他"]];
-const clientOf=id=>DB.clients.find(u=>u.id===id);
+const clientOf=id=>ixId("clients",id);
 const clOffice=u=>u?(u.office||(DB.cms.find(c=>c.id===u.cm)||{}).office||""):"";   /* 利用者の担当居宅（なければ担当ケアマネの居宅） */
 const clientLabel=u=>{const o=DB.offices.find(x=>x.id===clOffice(u));return String(u.name||"")+(o?"（"+o.name+"）":"")};
 /* 候補一覧（datalist）の選択肢：読み（カナ）も label に入れてカタカナで探せる */
@@ -4161,7 +4176,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w149";
+const APP_VER="w150";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
