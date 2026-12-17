@@ -428,7 +428,12 @@ const newId=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 /* ===== サーバー（GAS＋スプレッドシート）との通信 ===== */
 let USER=null,SESSION=null;
 try{SESSION=localStorage.getItem("kyotaku-s")}catch(e){}   /* ログインは30日保持（サーバー側で期限・利用停止を確認） */
-async function api(action,payload){
+/* 12/17 社長：どこで10秒かかっているか測る（社長だけ ⏱ に出す） */
+const PERF=[];let PERF_API=0;function perfLog(k,ms){PERF.unshift({t:new Date().toTimeString().slice(0,8),k,ms:Math.round(ms)});PERF.length>40&&PERF.pop();perfChip()}
+function perfChip(){try{if(!(MODE==="live"&&USER&&USER.role==="admin"))return;let b=document.getElementById("perfChip");if(!b){b=document.createElement("button");b.id="perfChip";b.style.cssText="position:fixed;left:6px;bottom:6px;z-index:9999;font-size:11px;padding:3px 7px;border-radius:10px;border:1px solid #999;background:#fff;color:#222;opacity:.85";b.onclick=()=>{const L=PERF.map(e=>`${e.t} ${e.k} ${(e.ms/1000).toFixed(1)}秒`).join("\n");uiConfirm("⏱ 速さの記録（新しい順）\n通信中："+PERF_API+"本\n\n"+(L||"まだなし"))};document.body.appendChild(b)}
+ const r=PERF.find(e=>e.k==="画面"),a=PERF.find(e=>e.k!=="画面");b.textContent=`⏱ 画面${r?(r.ms/1000).toFixed(1):"-"}秒 通信${a?(a.ms/1000).toFixed(1):"-"}秒${PERF_API?" ("+PERF_API+"本待ち)":""}`}catch(e){}}
+async function api(action,payload){const _t0=performance.now();PERF_API++;try{return await api0(action,payload)}finally{PERF_API--;perfLog("通信:"+action,performance.now()-_t0)}}
+async function api0(action,payload){
  let res;
  try{res=await fetch(setupCfg().gasUrl,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(Object.assign({action,session:SESSION},payload||{}))})}
  catch(e){throw {code:"network"}}
@@ -4149,7 +4154,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w147";
+const APP_VER="w148";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
@@ -5073,7 +5078,8 @@ function nmSplit(){if(NM_DONE||S.loading||S.bgLoad||!USER&&MODE==="live"||!canAd
   ops.push({table:"dist",row:{id:d.id,qty:rest.join(",")}});if(d.state!=="配布済")ops.push({table:"dist",row:{id:nid+"-"+d.office,item:nid,office:d.office,qty:nm.join(","),state:"未配布"}});
   else ops.push({table:"dist",row:{id:nid+"-"+d.office,item:nid,office:d.office,qty:nm.join(","),state:"配布済",date:d.date||"",by:d.by||""}})});
  persist(ops).then(()=>{toast("新年メモをカレンダーから分けました（"+(itYear(it)||"2027")+"年1月から）");render()}).catch(e=>{NM_DONE=false;toast("新年メモを分けられませんでした："+errText(e))})}
-function render(){setTimeout(nmSplit,0);
+function render(){const _r0=performance.now();try{return render0()}finally{const ms=performance.now()-_r0;if(ms>150)perfLog("画面",ms)}}
+function render0(){setTimeout(nmSplit,0);
  if(S.view!=="umap"){window.__lmAway=true;S.lmFull=false}
  if(S.view==="umap")setTimeout(()=>{try{UMAP&&UMAP.invalidateSize()}catch(e){}},80);
  try{fdStash()}catch(e){}
