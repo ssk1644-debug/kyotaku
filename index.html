@@ -431,7 +431,7 @@ try{SESSION=localStorage.getItem("kyotaku-s")}catch(e){}   /* ログインは30�
 /* 12/17 社長：どこで10秒かかっているか測る（社長だけ ⏱ に出す） */
 const PERF=[];let PERF_API=0;function perfLog(k,ms){PERF.unshift({t:new Date().toTimeString().slice(0,8),k,ms:Math.round(ms)});PERF.length>40&&PERF.pop();perfChip()}
 function perfChip(){try{if(!(MODE==="live"&&USER&&USER.role==="admin"))return;let b=document.getElementById("perfChip");if(!b){b=document.createElement("button");b.id="perfChip";b.style.cssText="position:fixed;left:48px;bottom:calc(env(safe-area-inset-bottom) + 96px);z-index:9999;font-size:11px;padding:3px 7px;border-radius:10px;border:1px solid #999;background:#fff;color:#222;opacity:.85";b.onclick=()=>{const L=PERF.map(e=>`${e.t} ${e.k} ${(e.ms/1000).toFixed(1)}秒`).join("\n");uiConfirm("⏱ 速さの記録（新しい順）\n通信中："+PERF_API+"本\n\n"+(L||"まだなし"))};document.body.appendChild(b)}
- const r=PERF.find(e=>e.k==="画面"),a=PERF.find(e=>e.k!=="画面");b.textContent=`⏱ 画面${r?(r.ms/1000).toFixed(1):"-"}秒 通信${a?(a.ms/1000).toFixed(1)+"秒("+a.k.replace(/^通信:/,"")+")":"-"}${PERF_API?" ("+PERF_API+"本待ち)":""}`}catch(e){}}
+ const r=PERF.find(e=>e.k.startsWith("画面")),a=PERF.find(e=>!e.k.startsWith("画面"));b.textContent=`⏱ 画面${r?(r.ms/1000).toFixed(1):"-"}秒${r?r.k.slice(2):""} 通信${a?(a.ms/1000).toFixed(1)+"秒("+a.k.replace(/^通信:/,"")+")":"-"}${PERF_API?" ("+PERF_API+"本待ち)":""}`}catch(e){}}
 /* 12/17 社長：画面が遅い対策 — よく探す表を「索引」にして毎回全件を探さないように。索引はその場限り（次の処理で作り直す）なので古い内容は出ない */
 let IX_T=0,IX_Q=false;const IXC={};function ixTick(){IX_T++;IX_Q=false}
 function ixBy(tbl,f){const arr=DB[tbl]||[],nm=tbl+"."+f;let c=IXC[nm];if(!c||c.t!==IX_T||c.a!==arr||c.n!==arr.length){const m=new Map();for(const x of arr){if(!x)continue;const k=x[f];let l=m.get(k);if(!l)m.set(k,l=[]);l.push(x)}c=IXC[nm]={t:IX_T,a:arr,n:arr.length,m};if(!IX_Q){IX_Q=true;setTimeout(ixTick,0)}}return c.m}
@@ -2079,7 +2079,7 @@ function hospPendBox(){const ps=hospPend();if(!ps.length)return "";
    <label>利用者<select id="hp-${h.id}"><option value="">${cs.length?"選んでください":"候補が見つかりません"}</option>${cs.map(u=>`<option value="${u.id}" ${u.id===h.client?"selected":""}>${esc(clientLabel(u))}</option>`).join("")}</select></label>
    <input list="hpAll" placeholder="候補にいないときは、名前の一部で全員から探す" onchange="hpPick('${h.id}',this.value)">
    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary sm" type="button" onclick="hpOk('${h.id}',this)">✓ この人で合っている</button><button class="btn sm" type="button" style="border-color:#1565c0;color:#1565c0;font-weight:700" onclick="hpNew('${h.id}',this)">🆕 新規の方：新規案件にする</button><button class="btn sm" type="button" onclick="hpNo('${h.id}',this)">入院の話ではなかった</button></div></div>`}).join("")}
- <datalist id="hpAll">${DB.clients.slice(0,3000).map(clOpt).join("")}</datalist></div>`}
+ ${clDL("hpAll",3000)}</div>`}
 window.hpPick=(id,v)=>{const u=findClient(v);const sel=$("#hp-"+id);if(!u||!sel){toast("見つかりませんでした");return}if(![...sel.options].some(o=>o.value===u.id)){const op=document.createElement("option");op.value=u.id;op.textContent=clientLabel(u);sel.appendChild(op)}sel.value=u.id};
 window.hpOk=async(id,b)=>{const h=(DB.hosp||[]).find(x=>x.id===id);if(!h)return;const uid=($("#hp-"+id)||{}).value||"";if(!uid){toast("利用者を選んでください");return}
  const u=clientOf(uid),out=!!h.outDate&&!h.inDate,ex=hospOf(uid),who="（確認："+(USER?USER.name:"デモ")+" "+fmtAt(new Date().toISOString())+"）",ops=[];
@@ -2589,7 +2589,7 @@ const rtDt=(r,k)=>`<input type="date" class="sim" value="${esc(isD(r[k])?r[k]:""
 const rtTb=(r,k,l)=>`<button type="button" class="btn sm ${r[k]==="済"?"primary":""}" style="padding:2px 8px" onclick="rtPut('${r.id}',{${k}:'${r[k]==="済"?"":"済"}'})">${r[k]==="済"?"✓ ":""}${l}</button>`;
 const rtLab=(l,x)=>`<label class="meta" style="display:inline-flex;gap:4px;align-items:center;margin:0;white-space:nowrap">${l}${x}</label>`;
 function rtHead(r){const cid=rtCliId(r),u=cid?clientOf(cid):null,amb=(rtAutoMap()[r.id]||"")[0]==="?"?rtAutoMap()[r.id].slice(1):"";
- return `<div class="form rth" style="padding:8px 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${rtLab("利用者",rtTx(r,"cname","名前",150))}${rtLab("品目",rtSel(r,"item",[""].concat(rtOpts("item"))))}${rtLab("居宅",`<input class="sim" style="width:200px" list="rtOfL" value="${esc(r.officeName||"")}" onchange="rtOff('${r.id}',this.value.trim())"><datalist id="rtOfL">${DB.offices.map(o=>`<option value="${esc(o.name)}">`).join("")}</datalist>`)}${rtLab("CM",rtTx(r,"cmName","",110))}${rtLab("担当",stSelect("",r.staff,`rtPut('${r.id}',{staff:this.value})`,100))}${rtLab("区分",rtSel(r,"kubun",rtOpts("kubun")))}${u&&!S.rtCliEd?`<span class="meta" style="flex:1 1 100%">✓ 利用者一覧とつながっています（${esc(clientLabel(u))}${r.client?"":"・名前で自動"}） <button class="btn sm" type="button" style="padding:1px 8px" onclick="S.rtCliEd=1;render()">変える</button></span>`:rtLab(amb?`利用者一覧の誰か（同じ名前が${amb}人）`:"利用者一覧から選ぶ",`<input class="sim" style="width:220px" list="rtCl2" value="${esc(u?clientLabel(u):"")}" placeholder="名前・読みで探す" onchange="S.rtCliEd=0;rtCli('${r.id}',this.value.trim())"><datalist id="rtCl2">${DB.clients.map(clOpt).join("")}</datalist>`)}</div>`}
+ return `<div class="form rth" style="padding:8px 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${rtLab("利用者",rtTx(r,"cname","名前",150))}${rtLab("品目",rtSel(r,"item",[""].concat(rtOpts("item"))))}${rtLab("居宅",`<input class="sim" style="width:200px" list="rtOfL" value="${esc(r.officeName||"")}" onchange="rtOff('${r.id}',this.value.trim())"><datalist id="rtOfL">${DB.offices.map(o=>`<option value="${esc(o.name)}">`).join("")}</datalist>`)}${rtLab("CM",rtTx(r,"cmName","",110))}${rtLab("担当",stSelect("",r.staff,`rtPut('${r.id}',{staff:this.value})`,100))}${rtLab("区分",rtSel(r,"kubun",rtOpts("kubun")))}${u&&!S.rtCliEd?`<span class="meta" style="flex:1 1 100%">✓ 利用者一覧とつながっています（${esc(clientLabel(u))}${r.client?"":"・名前で自動"}） <button class="btn sm" type="button" style="padding:1px 8px" onclick="S.rtCliEd=1;render()">変える</button></span>`:rtLab(amb?`利用者一覧の誰か（同じ名前が${amb}人）`:"利用者一覧から選ぶ",`<input class="sim" style="width:220px" list="rtCl2" value="${esc(u?clientLabel(u):"")}" placeholder="名前・読みで探す" onchange="S.rtCliEd=0;rtCli('${r.id}',this.value.trim())">${clDL("rtCl2")}`)}</div>`}
 function rtFoot(r){return `<div class="form" style="padding:8px 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${rtLab("注意事項",rtSel(r,"note2",rtOpts("note2")))}${rtLab("メモ",rtTx(r,"memo","",200))}${rtLab("備考",rtTx(r,"biko","",280))}</div>`}
 window.rtOff=(id,v)=>{const o=DB.offices.find(x=>x.name===v);rtPut(id,{officeName:v,office:o?o.id:""})};
 window.rtCli=(id,v)=>{const u=v?findClient(v):null;if(v&&!u){toast("登録の利用者は候補から選んでください");return}rtPut(id,{client:u?u.id:""})};
@@ -2667,7 +2667,7 @@ function rtDetail(){const isNew=S.rtOpen==="new",r=isNew?{id:"",deliv:"",input:"
  ${isNew?"":`<div class="form" style="padding:6px 10px;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:160px">${tagOf(r.id)?esc(tagLine(r.id)):'<span class="meta">🏷 タグ（型番・管理番号）は未読み取り</span>'}</span><button class="btn sm" type="button" onclick="tagScan('${r.id}')">🏷 ${tagOf(r.id)?"読み直す":"タグを読む"}</button>${tagOf(r.id)?`<button class="btn sm" type="button" onclick="tagForm('${r.id}',null,false)">✏ 直す</button>`:""}</div>`+rdBox(r)+rtHead(r)+rtSteps(r)+rtFoot(r)}
  ${isNew?`<div style="margin-top:10px">
  <div class="form" style="margin-top:8px"><b>基本</b><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px">${RT_FIELDS.map(f=>rtInput(f,r[f[0]])).join("")}</div>
-  <label>登録の利用者（入院情報とつなぐため）<input id="rt-client" list="rtCl" value="${esc(u?clientLabel(u):"")}" placeholder="名前の一部で候補から選ぶ"></label><datalist id="rtCl">${DB.clients.map(clOpt).join("")}</datalist></div>
+  <label>登録の利用者（入院情報とつなぐため）<input id="rt-client" list="rtCl" value="${esc(u?clientLabel(u):"")}" placeholder="名前の一部で候補から選ぶ"></label>${clDL("rtCl")}</div>
  ${RT_TG.map(([g,tg,fs])=>`<div class="form" style="margin-top:10px"><b>${g}</b><div style="display:flex;gap:6px;flex-wrap:wrap">${tg.map(([k,l])=>`<button type="button" class="tgl ${r[k]==="済"?"on":""}" data-k="${k}" data-v="${esc(r[k]||"")}" onclick="rtTg(this)">${r[k]==="済"?"✓ ":""}${l}${r[k]&&r[k]!=="済"?"："+esc(r[k]):""}</button>`).join("")}</div>
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;margin-top:6px">${fs.map(f=>rtInput(f,r[f[0]])).join("")}</div></div>`).join("")}
  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn primary" type="button" onclick="rtSave('${r.id}',this)">保存</button></div></div>`:""}
@@ -3315,7 +3315,7 @@ function hsTable(){const it=S.hsItems;
   <td><input type="date" value="${esc(x.outDate)}" onchange="S.hsItems[${i}].outDate=this.value;render()"></td><td style="white-space:nowrap">${hmDur(x.inDate,x.outDate)}</td>
   <td><select onchange="S.hsItems[${i}].pickKind=this.value">${HM_PICK.map(k=>`<option value="${k}" ${k===x.pickKind?"selected":""}>${k||"―"}</option>`).join("")}</select></td>
   <td>${x.unsure?'<b style="color:#b03a2e;font-size:12px;display:block">要確認</b>':""}<input value="${esc(x.reason)}" title="${esc(x.reason)}" oninput="S.hsItems[${i}].reason=this.value" style="min-width:240px"></td></tr>`).join("")}
- </tbody></table></div><datalist id="hsCl">${DB.clients.map(clOpt).join("")}</datalist>
+ </tbody></table></div>${clDL("hsCl")}
  <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap"><button class="btn primary" type="button" onclick="hsSave(this)">チェックした${it.filter(x=>x.on).length}件を登録</button><button class="btn" type="button" onclick="S.hsItems=[];S.hsSt='';render()">やめる</button><span class="meta">赤い行は読み取りに自信がない行です。データ登録・FAX・処理済の ✓ も読み取った内容で入ります。</span></div>`}
 window.hsCl=(i,v)=>{const x=S.hsItems[i];if(!x)return;if(!v.trim()){x.client="";return}const u=findClient(v);if(!u){toast("一覧から選んでください");return}x.client=u.id;render()};
 window.hsScan=async inp=>{const fs=[...inp.files];inp.value="";if(!fs.length)return;S.hsItems=S.hsItems||[];const now=new Date(),yr=now.getFullYear();
@@ -3427,7 +3427,7 @@ function fhHtml(f,fi){if(f.hospDone)return `<div style="margin-top:8px"><b>🏥 
   <input type="date" value="${esc(x.date)}" onchange="FOUND[${fi}].hosp[${xi}].date=this.value" title="${x.kind}日"></div>
   ${x.kind==="入院"?`<label>退院予定日<input type="date" value="${esc(x.outPlan)}" onchange="FOUND[${fi}].hosp[${xi}].outPlan=this.value"></label>`:""}
   <input value="${esc(x.note)}" placeholder="メモ（病院名・見込みなど）" oninput="FOUND[${fi}].hosp[${xi}].note=this.value"></div>`}).join("")}
- <datalist id="fcCl">${DB.clients.map(clOpt).join("")}</datalist>
+ ${clDL("fcCl")}
  <div style="margin-top:6px"><button class="btn primary" type="button" onclick="fhApply(${fi},this)">チェックした分を登録</button></div></div>`}
 window.fhClient=(fi,xi,v)=>{const x=FOUND[fi]&&FOUND[fi].hosp[xi];if(!x)return;const u=findClient(v);if(!u){toast("一覧から選んでください");return}x.client=u.id;render()};
 window.fhApply=async(fi,b)=>{const f=FOUND[fi];if(!f)return;const list=f.hosp.filter(x=>x.on);if(!list.length){toast("チェックしたものがありません");return}
@@ -3603,7 +3603,7 @@ function viewCase(){const c=(DB.cases||[]).find(x=>x.id===S.caseId);if(!c)return
    <button class="btn sm" type="button" onclick="mgStart('${id}')">🔗 ほかのカードとまとめる</button>
    ${others.length?`<select id="cs-merge" class="sim"><option value="">同じ利用者のカードへ</option>${others.map(x=>`<option value="${x.id}">${esc(x.type)}（${esc(x.stage||"受付")}）${esc((x.title||x.next||"").slice(0,20))}</option>`).join("")}</select><button class="btn sm" type="button" onclick="caseMerge('${id}',this)">まとめる</button>`:""}
    <button class="btn sm" type="button" style="color:var(--alert)" onclick="caseDel('${id}',this)">このカードを削除</button></div>`:""}
-  ${more&&S.cxCl===id?`<div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:#eef5f3"><div class="meta" style="font-weight:700">正しい利用者を選んでください（経過・用意するもの・事務とのやりとりはそのまま引き継ぎます）</div><input id="cx-cl" list="cxCls" placeholder="名前の一部を入れて候補から選ぶ" style="width:100%;margin:4px 0"><datalist id="cxCls">${DB.clients.map(clOpt).join("")}</datalist><button class="btn sm primary" type="button" onclick="caseSetClient('${id}',this)">この利用者に変える</button> <button class="btn sm" type="button" onclick="S.cxCl=null;render()">やめる</button></div>`:""}</div>
+  ${more&&S.cxCl===id?`<div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:#eef5f3"><div class="meta" style="font-weight:700">正しい利用者を選んでください（経過・用意するもの・事務とのやりとりはそのまま引き継ぎます）</div><input id="cx-cl" list="cxCls" placeholder="名前の一部を入れて候補から選ぶ" style="width:100%;margin:4px 0">${clDL("cxCls")}<button class="btn sm primary" type="button" onclick="caseSetClient('${id}',this)">この利用者に変える</button> <button class="btn sm" type="button" onclick="S.cxCl=null;render()">やめる</button></div>`:""}</div>
  ${caseFlowView(c)}
  </div>`}
 
@@ -3661,7 +3661,7 @@ function flEdit(c){const id=c.id,p=cParts(c),w=caseWhen(c),u=c.client?clientOf(c
   <label>用意するものを足す（、で区切る）<input id="cs-prep" placeholder="例：カタログ、契約書"></label>
   <details><summary class="meta" style="cursor:pointer">見出し・種類・利用者</summary><label>見出し<input id="cs-title" maxlength="40" value="${esc(c.title||"")}"></label>
   <div class="row2"><label>種類<select id="cs-type">${Object.keys(CTYPES).map(k=>`<option ${k===c.type?"selected":""}>${k}</option>`).join("")}</select></label>
-  <label>利用者<input id="cs-client" list="csClients" value="${esc(u?clientLabel(u):c.clientName||"")}"></label></div><datalist id="csClients">${DB.clients.map(clOpt).join("")}</datalist></details>
+  <label>利用者<input id="cs-client" list="csClients" value="${esc(u?clientLabel(u):c.clientName||"")}"></label></div>${clDL("csClients")}</details>
   <div><button class="btn primary" type="button" onclick="S.caseEd=null;caseSave('${id}',this)">保存</button></div></div>`}
 /* 11/17：カードとレンタル台帳をつなぐ。①この人の台帳の進み具合を1行ずつ ②次が「デモ・納品・搬入」なら「📦 台帳に行を作る」
    （事務・社長は台帳がその場で開く。営業さんは台帳を見られないので、事務へ「台帳に入れてください」の依頼になる） */
@@ -3811,7 +3811,7 @@ function chipMenu(r,c){const k=r.id+"_"+c.id,miss=recCaseMiss(r,c),w=miss?recWho
  <div><b>🗂 ${esc(cName(c))}・${esc(cTopic(c))}</b>${miss?' <span class="meta" style="color:var(--alert)">⚠ この記録の利用者（'+esc(w.label)+'）と違います</span>':""}</div>
  ${miss?`<div style="margin-top:6px"><button class="btn sm primary" type="button" onclick="recRelink('${r.id}','${c.id}',this,false)">🔁 ${esc(w.label)}のカードに付け替える</button></div>`:""}
  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px"><button class="btn sm" type="button" onclick="caseOpen('${c.id}')">開く</button>
- <input id="cm-${k}" list="chipCl" placeholder="利用者を選ぶ（新規は名前を入れる）" style="flex:1;min-width:150px;margin:0"><datalist id="chipCl">${DB.clients.map(clOpt).join("")}</datalist><button class="btn sm primary" type="button" onclick="chipClient('${c.id}','cm-${k}',this)">利用者を変える</button>
+ <input id="cm-${k}" list="chipCl" placeholder="利用者を選ぶ（新規は名前を入れる）" style="flex:1;min-width:150px;margin:0">${clDL("chipCl")}<button class="btn sm primary" type="button" onclick="chipClient('${c.id}','cm-${k}',this)">利用者を変える</button>
  <button class="btn sm" type="button" onclick="S.chipM='';mgStart('${c.id}')">🔗 ほかのカードにまとめる</button> <button class="btn sm" type="button" onclick="chipUnlink('${r.id}','${c.id}',this)">この記録から外す</button><button class="btn sm" type="button" style="color:var(--alert)" onclick="caseDel('${c.id}',this)">カードを削除</button><button class="btn sm" type="button" onclick="S.chipM='';render()">閉じる</button></div></div>`}
 /* カードの利用者を直したら、そのカードにつながる記録の利用者も一緒に直す（直しても元の人に戻るのを防ぐ）11/15 */
 function recSyncOps(cid,oldId,newId){if(!newId||oldId===newId)return [];const rids=[...new Set((DB.caselog||[]).filter(l=>l.case===cid&&l.rec&&l.state!=="削除").map(l=>l.rec))];
@@ -3841,7 +3841,7 @@ function fcHtml(f,fi){if(f.casesDone)return `<div style="margin-top:8px"><b>🗂
   ${x._sk?`<div class="meta" style="color:var(--accent)">📅 予定に入っています（タスクカードにしなくても大丈夫です）</div>`:""}
   ${x.next||x.due?`<div class="meta">次：${esc(x.next||"―")}${x.due?" ・ 期限 "+esc(x.due):""}</div>`:""}
   ${x.cond?`<div class="meta">📝 条件：${esc(x.cond)}</div>`:""}${(x.people||[]).length?`<div class="meta">👥 ${x.people.map(p=>esc(p.role+"："+(p.name||p.rel)+(p.go?"（同行）":""))).join("、")}</div>`:""}${(x.prep||[]).length?`<div class="meta">☑ 準備：${x.prep.map(esc).join("、")}</div>`:""}${(x.waits||[]).length?`<div class="meta">⏳ 待ち：${x.waits.map(w=>esc(w.what+(w.who?"（"+w.who+"）":""))).join("、")}</div>`:""}</div>`}).join("")}
- <datalist id="fcCl">${DB.clients.map(clOpt).join("")}</datalist>
+ ${clDL("fcCl")}
  <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="button" onclick="fcApply(${fi},this)">チェックした分をタスクカードに入れる</button><button class="btn sm" type="button" style="font-size:12px;padding:2px 8px" onclick="FOUND[${fi}].cases.push({cname:'',client:'',type:'その他',text:'',next:'',due:'',target:'new',on:true});render()">＋ カードを足す</button></div></details>`}
 window.fcClient=(fi,xi,v)=>{const x=FOUND[fi]&&FOUND[fi].cases[xi];if(!x)return;const u=findClient(v);if(!u){toast("一覧から選んでください");return}
  const old=x.client;x.client=u.id;x.cname=cliBare(u);const same=openCasesOf(u.id).find(c=>c.type===x.type);x.target=same?same.id:"new";
@@ -4097,9 +4097,13 @@ window.fdToSched=async(fi,ei,b)=>{const f=FOUND[fi];const e=f&&f.events[ei];if(!
 /* ===== 記録の相手（ケアマネ／利用者・家族／その他） ===== */
 const PARTIES=[["ケアマネ","ケアマネ"],["利用者","利用者・家族"],["その他","その他"]];
 const clientOf=id=>ixId("clients",id);
-const clOffice=u=>u?(u.office||(DB.cms.find(c=>c.id===u.cm)||{}).office||""):"";   /* 利用者の担当居宅（なければ担当ケアマネの居宅） */
-const clientLabel=u=>{const o=DB.offices.find(x=>x.id===clOffice(u));return String(u.name||"")+(o?"（"+o.name+"）":"")};
+const clOffice=u=>u?(u.office||(ixId("cms",u.cm)||{}).office||""):"";   /* 利用者の担当居宅（なければ担当ケアマネの居宅） */
+const clientLabel=u=>{const o=ixId("offices",clOffice(u));return String(u.name||"")+(o?"（"+o.name+"）":"")};
 /* 候補一覧（datalist）の選択肢：読み（カナ）も label に入れてカタカナで探せる */
+/* 12/17 「固まる」：利用者の候補（数千件）を画面を描くたびに作り直していた → 画面の外に1つずつ置き、利用者が変わったときだけ作る */
+const CLDL={};function clDL(id,max){const L=DB.clients,k=L.length+"|"+(DB.offices||[]).length+"|"+(max||"");let d=document.getElementById(id);const c=CLDL[id];
+ if(!d||d.closest("#app")||!c||c.a!==L||c.k!==k||Date.now()-c.t>120000){if(d&&d.closest("#app"))d.removeAttribute("id");d=document.getElementById(id);if(!d){d=document.createElement("datalist");d.id=id;document.body.appendChild(d)}
+  d.innerHTML=(max?L.slice(0,max):L).map(clOpt).join("");CLDL[id]={a:L,k,t:Date.now()}}return ""}
 const clOpt=x=>`<option value="${esc(clientLabel(x))}"${x.kana?` label="${esc(x.kana)}"`:""}>`;
 /* 未登録（新規）の利用者：名前を記録の頭に残す（利用者の登録がなくても記録できる） */
 const cnTag=n=>{n=String(n||"").trim().replace(/[\s　]*様$/,"");return n?"【未登録の利用者："+n+"様】\n":""};
@@ -4176,7 +4180,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w150";
+const APP_VER="w151";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
@@ -5100,7 +5104,10 @@ function nmSplit(){if(NM_DONE||S.loading||S.bgLoad||!USER&&MODE==="live"||!canAd
   ops.push({table:"dist",row:{id:d.id,qty:rest.join(",")}});if(d.state!=="配布済")ops.push({table:"dist",row:{id:nid+"-"+d.office,item:nid,office:d.office,qty:nm.join(","),state:"未配布"}});
   else ops.push({table:"dist",row:{id:nid+"-"+d.office,item:nid,office:d.office,qty:nm.join(","),state:"配布済",date:d.date||"",by:d.by||""}})});
  persist(ops).then(()=>{toast("新年メモをカレンダーから分けました（"+(itYear(it)||"2027")+"年1月から）");render()}).catch(e=>{NM_DONE=false;toast("新年メモを分けられませんでした："+errText(e))})}
-function render(){const _r0=performance.now();try{return render0()}finally{const ms=performance.now()-_r0;if(ms>150)perfLog("画面",ms)}}
+/* 12/17 「まだ固まる」：どの部品で時間がかかったか社長の ⏱ に出す（1秒を超えた画面だけ、上位3つ） */
+const PFN={};let PFON=false;
+["foundBox","fcardsHtml","fhHtml","fcHtml","fxCands","lmDetHtml","lmPopHtml","pendBox","pushNag","viewLog","viewCards","viewVisit","viewTodo","viewUmap","goBoxHtml","dkCheck","fdStash","renderGps","quickRec","recRow","logItem","threads","jimuNews","casesSection","myDemoBox","ctGoBox","waitsBox","lmPendHtml","viewJimu","viewSettings","viewList","viewSched","viewNippo","viewChat","viewCase"].forEach(n=>{const f=window[n];if(typeof f!=="function")return;window[n]=function(){if(!PFON)return f.apply(this,arguments);const t=performance.now();try{return f.apply(this,arguments)}finally{PFN[n]=(PFN[n]||0)+performance.now()-t}}});
+function render(){const _r0=performance.now();for(const k in PFN)delete PFN[k];PFON=true;try{return render0()}finally{PFON=false;const ms=performance.now()-_r0;if(ms>150){const top=Object.entries(PFN).filter(e=>e[0]!=="view"+String(S.view).replace(/^./,c=>c.toUpperCase())).sort((a,b)=>b[1]-a[1]).slice(0,3).map(e=>e[0]+" "+(e[1]/1000).toFixed(1));perfLog("画面"+(ms>1000&&top.length?"［"+top.join("・")+"］":""),ms)}}}
 function render0(){ixTick();setTimeout(nmSplit,0);
  if(S.view!=="umap"){window.__lmAway=true;S.lmFull=false}
  if(S.view==="umap")setTimeout(()=>{try{UMAP&&UMAP.invalidateSize()}catch(e){}},80);
