@@ -987,7 +987,10 @@ function rtAutoMap(){const k=(DB.rentals||[]).length+"/"+DB.clients.length;if(RT
  DB.clients.forEach(u=>{const nk=lmK(String(u.name||"").replace(/\s*様\s*$/,""));if(nk)(idx[nk.slice(-4)]=idx[nk.slice(-4)]||[]).push([nk,u])});
  (DB.rentals||[]).forEach(r=>{if(r.client)return;const c=lmK(r.cname||"");if(c.length<2)return;const L=(idx[c.slice(-4)]||[]).filter(([nk])=>nk.endsWith(c));let C=L.map(x=>x[1]);const act=C.filter(u=>u.useState!=="終了");if(act.length)C=act;m[r.id]=C.length===1?C[0].id:(C.length?"?"+C.length:"")});RTA={k,m};return m}
 const rtCliId=r=>r.client||((v=>v&&v[0]!=="?"?v:"")(rtAutoMap()[r.id]));
-function lmRent(j){const u=lmClient(j.code);if(!u)return null;const rs=(DB.rentals||[]).filter(r=>r.state!=="削除"&&(rtCliId(r)===u.id||(r.code&&codeN(r.code)===codeN(j.code)))&&!rtStop(r));if(!rs.length)return null;return {demo:rs.filter(rtDemoNow),on:rs.filter(r=>confDone(r)&&r.jflag!=="済"),all:rs}}
+/* 12/17 社長：スマホで反応が遅い → 台帳を利用者ごとに1回だけまとめておく（毎行で台帳全部を探さない） */
+let RIX={k:"",byCl:{},byCode:{}};function rtIndex(){const R=DB.rentals||[],k=R.length+"/"+DB.clients.length+"/"+Math.floor(Date.now()/2000);if(RIX.k===k)return RIX;const byCl={},byCode={};
+ R.forEach(r=>{if(r.state==="削除")return;const c=rtCliId(r);if(c)(byCl[c]=byCl[c]||[]).push(r);if(r.code){const n=codeN(r.code);(byCode[n]=byCode[n]||[]).push(r)}});RIX={k,byCl,byCode};return RIX}
+function lmRent(j){const u=lmClient(j.code);if(!u)return null;const X=rtIndex(),seen=new Set(),rs=[];(X.byCl[u.id]||[]).concat(X.byCode[codeN(j.code)]||[]).forEach(r=>{if(!seen.has(r.id)&&r.state!=="削除"&&!rtStop(r)){seen.add(r.id);rs.push(r)}});if(!rs.length)return null;return {demo:rs.filter(rtDemoNow),on:rs.filter(r=>confDone(r)&&r.jflag!=="済"),all:rs}}
 const lmRentTag=j=>{const R=lmRent(j);if(!R)return "";return (R.on.length?`<span class="status st-ok" style="font-size:11px">🛏 契約${R.on.length}点</span> `:"")+(R.demo.length?`<span class="status st-warn" style="font-size:11px">🧪 デモ中</span>`:"")};
 const lmPriTag=j=>j.pri==="u"?`<span class="status st-alert" style="font-size:11px">🚨 至急</span> `:j.pri==="p"?`<span class="status st-warn" style="font-size:11px">📌 優先</span> `:"";
 function hospDead(uid){return (DB.hosp||[]).some(h=>h.client===uid&&h.state!=="削除"&&((hLast(h)||{}).dir==="死亡・解約"))}
@@ -4146,7 +4149,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w146";
+const APP_VER="w147";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
