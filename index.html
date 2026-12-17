@@ -430,8 +430,13 @@ let USER=null,SESSION=null;
 try{SESSION=localStorage.getItem("kyotaku-s")}catch(e){}   /* ログインは30日保持（サーバー側で期限・利用停止を確認） */
 /* 12/17 社長：どこで10秒かかっているか測る（社長だけ ⏱ に出す） */
 const PERF=[];let PERF_API=0;function perfLog(k,ms){PERF.unshift({t:new Date().toTimeString().slice(0,8),k,ms:Math.round(ms)});PERF.length>40&&PERF.pop();perfChip()}
-function perfChip(){try{if(!(MODE==="live"&&USER&&USER.role==="admin"))return;let b=document.getElementById("perfChip");if(!b){b=document.createElement("button");b.id="perfChip";b.style.cssText="position:fixed;left:6px;bottom:6px;z-index:9999;font-size:11px;padding:3px 7px;border-radius:10px;border:1px solid #999;background:#fff;color:#222;opacity:.85";b.onclick=()=>{const L=PERF.map(e=>`${e.t} ${e.k} ${(e.ms/1000).toFixed(1)}秒`).join("\n");uiConfirm("⏱ 速さの記録（新しい順）\n通信中："+PERF_API+"本\n\n"+(L||"まだなし"))};document.body.appendChild(b)}
- const r=PERF.find(e=>e.k==="画面"),a=PERF.find(e=>e.k!=="画面");b.textContent=`⏱ 画面${r?(r.ms/1000).toFixed(1):"-"}秒 通信${a?(a.ms/1000).toFixed(1):"-"}秒${PERF_API?" ("+PERF_API+"本待ち)":""}`}catch(e){}}
+function perfChip(){try{if(!(MODE==="live"&&USER&&USER.role==="admin"))return;let b=document.getElementById("perfChip");if(!b){b=document.createElement("button");b.id="perfChip";b.style.cssText="position:fixed;left:48px;bottom:calc(env(safe-area-inset-bottom) + 96px);z-index:9999;font-size:11px;padding:3px 7px;border-radius:10px;border:1px solid #999;background:#fff;color:#222;opacity:.85";b.onclick=()=>{const L=PERF.map(e=>`${e.t} ${e.k} ${(e.ms/1000).toFixed(1)}秒`).join("\n");uiConfirm("⏱ 速さの記録（新しい順）\n通信中："+PERF_API+"本\n\n"+(L||"まだなし"))};document.body.appendChild(b)}
+ const r=PERF.find(e=>e.k==="画面"),a=PERF.find(e=>e.k!=="画面");b.textContent=`⏱ 画面${r?(r.ms/1000).toFixed(1):"-"}秒 通信${a?(a.ms/1000).toFixed(1)+"秒("+a.k.replace(/^通信:/,"")+")":"-"}${PERF_API?" ("+PERF_API+"本待ち)":""}`}catch(e){}}
+/* 12/17 社長：画面が遅い対策 — よく探す表を「索引」にして毎回全件を探さないように。索引はその場限り（次の処理で作り直す）なので古い内容は出ない */
+let IX_T=0,IX_Q=false;const IXC={};function ixTick(){IX_T++;IX_Q=false}
+function ixBy(tbl,f){const arr=DB[tbl]||[],nm=tbl+"."+f;let c=IXC[nm];if(!c||c.t!==IX_T||c.a!==arr||c.n!==arr.length){const m=new Map();for(const x of arr){if(!x)continue;const k=x[f];let l=m.get(k);if(!l)m.set(k,l=[]);l.push(x)}c=IXC[nm]={t:IX_T,a:arr,n:arr.length,m};if(!IX_Q){IX_Q=true;setTimeout(ixTick,0)}}return c.m}
+const ixL=(tbl,f,v)=>ixBy(tbl,f).get(v)||[];
+const ixId=(tbl,id)=>ixL(tbl,"id",id)[0];
 async function api(action,payload){const _t0=performance.now();PERF_API++;try{return await api0(action,payload)}finally{PERF_API--;perfLog("通信:"+action,performance.now()-_t0)}}
 async function api0(action,payload){
  let res;
@@ -455,7 +460,7 @@ function toServer(t,r){r=Object.assign({},r);
 /* 営業さんには自分の記録だけ（ほかの営業の履歴は管理者・事務だけが見る） */
 const seeAllRec=()=>MODE!=="live"||!USER||USER.role==="admin"||isJimu();
 const mineRec=r=>seeAllRec()||!r||String(r.staff||"")===String(USER.name||"")||(!r.staff&&String(r.updatedBy||"").toLowerCase()===String(USER.email||"").toLowerCase());
-function applyOp(t,row){if(t==="records"&&!mineRec(row)){DB.records=DB.records.filter(x=>x.id!==row.id);return}const arr=DB[t]||(DB[t]=[]);const i=arr.findIndex(x=>x.id===row.id);
+function applyOp(t,row){ixTick();if(t==="records"&&!mineRec(row)){DB.records=DB.records.filter(x=>x.id!==row.id);return}const arr=DB[t]||(DB[t]=[]);const i=arr.findIndex(x=>x.id===row.id);
  if(i>=0)Object.assign(arr[i],row);else if(t==="cards")arr.unshift(row);else arr.push(row)}
 /* 保存：デモはこの端末に、本番はスプレッドシートに */
 async function persist(ops){
@@ -1468,7 +1473,7 @@ window.saveItem=async e=>{e.preventDefault();const v=id=>$(id).value.trim();if(v
  try{await persist([{table:"items",row}]);S.itemEdit=null;toast("配布物を保存しました");render()}catch(err){toast("保存できませんでした："+errText(err))}};
 /* ===== 訪問（チェックイン・訪問間隔） ===== */
 const GAP_DAYS=30;   // この日数以上訪問が空いたら「訪問が空いている」
-const today=()=>new Date().toLocaleDateString("sv-SE");
+let TD_V="",TD_X=0;const today=()=>{const n=Date.now();if(n>=TD_X){const d=new Date(n);TD_V=d.toLocaleDateString("sv-SE");const m=new Date(d);m.setHours(24,0,0,0);TD_X=Math.min(n+60000,+m)}return TD_V};   /* 12/17 毎回の日付計算が重いので1分おぼえる */
 const ago=n=>new Date(Date.now()-n*864e5).toLocaleDateString("sv-SE");
 function daysSince(d){return d?Math.round((new Date(today())-new Date(String(d).slice(0,10)))/864e5):null}
 function visitDays(o){const s=new Set();DB.records.forEach(r=>{if(r.office===o.id&&r.date)s.add(String(r.date).slice(0,10))});DB.visits.forEach(v=>{if(v.office===o.id&&v.at)s.add(new Date(v.at).toLocaleDateString("sv-SE"))});return s}
@@ -1767,7 +1772,7 @@ const dmKey=(a,b)=>"dm:"+[String(a).toLowerCase(),String(b).toLowerCase()].sort(
 const SEEN_K="kyotaku-seen-all",ACK_K="kyotaku-alarm-ack";
 const seenAll=()=>{try{return localStorage.getItem(SEEN_K)||""}catch(e){return ""}};
 const lsSet=(k)=>{try{return new Set(JSON.parse(localStorage.getItem(k)||"[]"))}catch(e){return new Set()}};
-const roomMsgs=k=>(DB.msgs||[]).filter(m=>m.req===k).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+const roomMsgs=k=>ixL("msgs","req",k).slice().sort((a,b)=>String(a.at).localeCompare(String(b.at)));
 const meJ=()=>isJimu()||jimuMode();
 function roomsOf(){const me=myId(),R=[];
  R.push({k:"room:all",name:"📢 全員の部屋",to:"all"});
@@ -2090,7 +2095,7 @@ async function fdPhotoSave(f,reqId){const ps=f.photos||[];if(!ps.length)return;
 
 /* ===== 🏷 デモの品のタグを読む（11/11）：写真をAIで読み、メーカー・品名・型番・管理番号を文字で残す（写真は保存しない）。
    保存：caselog kind=タグ、id="tg"+台帳id、case="r:"+台帳id、text=JSON{mk,nm,md,no,ta} ===== */
-const tagOf=rid=>{const l=(DB.caselog||[]).find(x=>x.id==="tg"+rid&&x.state!=="削除");if(!l)return null;try{return JSON.parse(l.text||"{}")}catch(e){return null}};
+const tagOf=rid=>{const l=ixL("caselog","id","tg"+rid).find(x=>x.state!=="削除");if(!l)return null;try{return JSON.parse(l.text||"{}")}catch(e){return null}};
 const tagLine=rid=>{const t=tagOf(rid);if(!t)return "";return "🏷 "+[t.mk,t.nm,t.md&&"型番 "+t.md,t.no&&"管理No "+t.no,t.ta&&"TAIS "+t.ta].filter(Boolean).join(" ・ ")};
 /* 11/19 社長：台帳に行がなくても、利用者のところで新しく持っていった品のタグを読める（id="tg"+"c"+顧客コード+"-"+時刻、case="m:"+顧客コード） */
 const TAGC={};
@@ -2238,8 +2243,8 @@ function jimuTabsUpd(){const jm=jimuMode();document.querySelectorAll(".tab[data-
 const fullBox=(html,close)=>`<div class="full" role="dialog" aria-modal="true"><div class="full-in"><div class="full-bar"><button class="btn" type="button" onclick="${close}">← 一覧に戻る</button></div>${html}</div></div>`;
 const seeJimu=()=>MODE==="demo"||isJimu()||(JIMU_URL&&!!USER&&USER.role==="admin");
 const uName=e=>{if(e===JIMU)return "事務";const u=(DB.users||[]).find(x=>x.email===e);return u?u.name:(e||"")};
-const fmtAt=x=>{const d=new Date(x);return isNaN(d)?"":(d.getMonth()+1)+"/"+d.getDate()+" "+d.toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})};
-const msgsOf=k=>(DB.msgs||[]).filter(m=>m.req===k).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+const FMT_AT=new Map(),p2=n=>(n<10?"0":"")+n;const fmtAt=x=>{const k=String(x);let v=FMT_AT.get(k);if(v===undefined){const d=new Date(x);v=isNaN(d)?"":(d.getMonth()+1)+"/"+d.getDate()+" "+p2(d.getHours())+":"+p2(d.getMinutes());if(FMT_AT.size>20000)FMT_AT.clear();FMT_AT.set(k,v)}return v};
+const msgsOf=k=>ixL("msgs","req",k).slice().sort((a,b)=>String(a.at).localeCompare(String(b.at)));
 const NEWM=new Set();
 function msgHtml(m){const mine=S.view==="jimu"?m.to!==JIMU:m.to===JIMU;
  return `<div class="msg ${mine?"me":""}"><div class="meta">${esc(m.fromName||uName(m.from))} ・ ${fmtAt(m.at)}${NEWM.has(m.id)?' <b class="newb">新着</b>':""}</div>${esc(m.text)}</div>`}
@@ -3422,7 +3427,7 @@ const WPRE=[["CMの了承",3],["家族の返事",3],["本人の返事",3],["デ�
 const PROLES=["CM","家族","本人","病院","業者","その他"];
 /* 記録は新しい順：同じ日の中も、あとから入れたものが上（11/16 社長） */
 const recNew=(a,b)=>String(b.date||"").localeCompare(String(a.date||""))||String(b.id||"").localeCompare(String(a.id||""));
-function cParts(c){const id=c&&c.id?c.id:c;const l=(DB.caselog||[]).filter(x=>x.case===id&&x.kind==="部品").sort((a,b)=>String(b.at).localeCompare(String(a.at)))[0];let p={};try{p=l?JSON.parse(l.text||"{}"):{}}catch(e){p={}}
+function cParts(c){const id=c&&c.id?c.id:c;const l=ixL("caselog","case",id).filter(x=>x.kind==="部品").sort((a,b)=>String(b.at).localeCompare(String(a.at)))[0];let p={};try{p=l?JSON.parse(l.text||"{}"):{}}catch(e){p={}}
  const A=v=>Array.isArray(v)?v:[];return {people:A(p.people),cond:String(p.cond||""),prep:A(p.prep),waits:A(p.waits),time:String(p.time||""),how:String(p.how||"")}}
 const partOp=(id,p)=>clog(id,"部品",JSON.stringify(p));
 const wOver=w=>!!w&&!w.done&&!!w.due&&w.due<today();
@@ -3752,8 +3757,8 @@ function undoBar(msg,fn){document.querySelectorAll(".undob").forEach(x=>x.remove
 window.recShow=id=>{S.view="log";S.caseId=null;S.recAll=true;render();setTimeout(()=>{const el=document.getElementById("rec-"+id);if(el){el.open=true;el.scrollIntoView({block:"center"})}},80)};
 /* 続きの通話・面談：caselog に {case:"r:前の記録", kind:"続き", rec:この記録} で紐付けて、一覧では1つの流れにまとめる */
 const isCont=l=>l&&l.kind==="続き";
-const recParent=r=>{const l=(DB.caselog||[]).find(x=>isCont(x)&&x.rec===r.id&&x.state!=="削除");return l?String(l.case).slice(2):""};
-function recRoot(r){let x=r,seen={};for(let i=0;i<30;i++){const p=recParent(x);if(!p||seen[p])break;seen[p]=1;const pr=DB.records.find(y=>y.id===p);if(!pr)break;x=pr}return x}
+const recParent=r=>{const l=ixL("caselog","rec",r.id).find(x=>isCont(x)&&x.state!=="削除");return l?String(l.case).slice(2):""};
+function recRoot(r){let x=r,seen={};for(let i=0;i<30;i++){const p=recParent(x);if(!p||seen[p])break;seen[p]=1;const pr=ixId("records",p);if(!pr)break;x=pr}return x}
 function threads(recs){const g=new Map();recs.forEach(r=>{const k=recRoot(r).id;if(!g.has(k))g.set(k,[]);g.get(k).push(r)});
  return [...g.values()].map(l=>l.sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.id).localeCompare(String(a.id)))).sort((a,b)=>String(b[0].date).localeCompare(String(a[0].date)))}
 const thrHtml=list=>list.length<2?recRow(list[0]):`<div class="thr"><div class="thr-h">🔗 同じ件のやりとり ${list.length}件（新しい順）</div>${list.map(recRow).join("")}</div>`;
@@ -3912,7 +3917,7 @@ function schedItem(s,showOffice){const o=DB.offices.find(x=>x.id===s.office),cm=
  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px"><button class="btn sm ${done?"":"primary"}" type="button" onclick="schedDone('${s.id}',${done?"false":"true"},this)">${done?"未に戻す":"✓ 済"}</button><button class="btn sm" type="button" onclick="schedOpen('${s.id}')">直す</button>
  ${done||!s.date?"":(g=>`<a class="btn sm" style="text-decoration:none;${g.ok?"":g.at?"border-color:#e67e22;color:#e67e22":""}" href="${esc(calUrl({title:"【"+(s.kind||"予定")+"】"+String(s.text).split("\n")[0].slice(0,40),date:s.date,start:s.time||"",end:"",place:s.place||""},o,cm))}" target="_blank" rel="noopener" onclick="gcMark('${s.id}')">${g.ok?"✓ カレンダー追加済み（"+esc(md(g.at))+"）":g.at?"⚠ 日時が変わりました：もう一度追加":"Googleカレンダーに追加"}</a>`)(gcOf(s))}</div></div>`}
 /* 11/18 社長：「Googleカレンダーに追加」を押したら印（caselog id=gc+予定id、text=押した日｜その時の日時）。日時を直したら「もう一度追加」 */
-const gcOf=s=>{const l=(DB.caselog||[]).find(x=>x.id==="gc"+s.id&&x.state!=="削除");if(!l)return {};const [at,when]=String(l.text||"").split("|");return {at,ok:when===String(s.date||"")+" "+String(s.time||"")}};
+const gcOf=s=>{const l=ixL("caselog","id","gc"+s.id).find(x=>x.state!=="削除");if(!l)return {};const [at,when]=String(l.text||"").split("|");return {at,ok:when===String(s.date||"")+" "+String(s.time||"")}};
 window.gcMark=id=>{const s=(DB.sched||[]).find(x=>x.id===id);if(!s)return;saveFast([{table:"caselog",row:{id:"gc"+id,case:"s:"+id,kind:"カレンダー追加",text:today()+"|"+String(s.date||"")+" "+String(s.time||""),rec:"",by:myId(),byName:USER?USER.name:"デモ",at:new Date().toISOString()}}])};
 /* ===== やること（営業さんが「済」を押す場所はここだけ）：予定・事務からの連絡や返事・事務にお願い中・台帳の要注意 ===== */
 const DISM_K="kyotaku-dism";
@@ -3940,6 +3945,8 @@ function reqNews(r,head,k){const o=DB.offices.find(x=>x.id===r.office)||{name:""
  return `<div class="jreq st-doing">${title}${k&&!urg?`<button class="btn sm" type="button" style="float:right;margin-top:-28px;padding:0 8px" onclick="S.nwOpen=Object.assign({},S.nwOpen,{'${k}':0});render()">▴ 畳む</button>`:""}<div class="meta" style="margin-top:2px">${esc(o.name)}${o.name?" ・ ":""}あなたのお願い${r.at?"（"+esc(fmtAt(r.at))+"）":""}：</div>${esc(r.text)}${c?`<div><button type="button" class="btn sm" style="margin-top:4px" onclick="caseOpen('${c.id}')">🗂 タスクカードを開く</button></div>`:""}<div class="thread">${msgsOf(r.id).map(msgHtml).join("")}</div>${r.state==="済"?"":replyBox(r.id,JIMU,r.office||"","事務に一言")}
  <div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin-top:8px;padding-top:6px;border-top:1px dashed var(--line)"><span class="meta" style="text-align:right"><b style="color:${dn?"#1e8e3e":"var(--accent)"}">${dn?"✅ ":"💬 "}${head}</b>${who}</span>${k?`<button class="btn sm ${dn?"primary":""}" type="button" onclick="dismiss('${k}')">${dn?"✓ 完了":"✓ 確認した"}</button>`:""}</div></div>`}
 function todoCount(){const t=today();let n=0;try{n=schedMine().filter(s=>s.state!=="済"&&s.date&&s.date<=t).length+jimuNews().length+(DB.cases||[]).filter(c=>cLive(c)&&c.staff===myId()&&cOver(c)).length+waitsDue(false).filter(x=>x.w.due<=t).length+ctGoList(false).length}catch(e){}return n}
+/* 12/17 社長：やることが何百件もあると画面が重い → 1つの見出しは30件まで出して「残りを見る」 */
+const MORE_N=30;function moreList(k,xs,fn){S.more=S.more||{};if(xs.length<=MORE_N||S.more[k])return xs.map(fn).join("");return xs.slice(0,MORE_N).map(fn).join("")+`<button class="btn sm" type="button" style="margin:6px 0" onclick="S.more=S.more||{};S.more['${k}']=1;render()">残り ${xs.length-MORE_N}件を見る</button>`}
 function viewTodo(){markRead("sales");const t=today(),list=schedMine(),open=list.filter(s=>s.state!=="済").sort(sortS),news=jimuNews(),me=myId();
  const grp=[["期限が過ぎています",s=>s.date&&s.date<t],["今日",s=>s.date===t],["明日",s=>s.date===addDays(t,1)],["今週（あさって〜7日後）",s=>s.date>addDays(t,1)&&s.date<=addDays(t,7)],["それ以降",s=>s.date>addDays(t,7)],["日付なし",s=>!s.date]];
  const done=list.filter(s=>s.state==="済"&&(!s.date||s.date>=addDays(t,-30))).sort((a,b)=>sortS(b,a));
@@ -3950,15 +3957,15 @@ function viewTodo(){markRead("sales");const t=today(),list=schedMine(),open=list
  ${isJimu()||jimuMode()?"":pcBox()+tdBox()}
  ${users.length?`<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin-bottom:8px">担当者 <select class="sim" onchange="S.schedWho=this.value;render()"><option value="">全員</option>${users.map(([e,n])=>`<option value="${esc(e)}" ${S.schedWho===e?"selected":""}>${esc(n)}</option>`).join("")}</select></label>`:""}
  ${S.schedEdit?schedForm():""}
- ${news.length?`<div class="section-t"><h2 style="font-size:16px;color:var(--accent)">連絡（事務・営業から）</h2><span class="meta">${news.length}件</span></div><div class="log">${news.map(x=>`<div>${x.html}${x.own?"":`<div style="margin:-4px 0 8px"><button class="btn sm" type="button" onclick="dismiss('${x.k}')">✓ 確認した</button></div>`}</div>`).join("")}</div>`:""}
+ ${news.length?`<div class="section-t"><h2 style="font-size:16px;color:var(--accent)">連絡（事務・営業から）</h2><span class="meta">${news.length}件</span></div><div class="log">${moreList("news",news,x=>`<div>${x.html}${x.own?"":`<div style="margin:-4px 0 8px"><button class="btn sm" type="button" onclick="dismiss('${x.k}')">✓ 確認した</button></div>`}</div>`)}</div>`:""}
  ${S.view==="sched"?foundBox()+nxMissBox():""}${rtLateBox()}${ctGoBox()}${myDemoBox()}${waitsBox(false)}${seeAllRec()&&MODE==="live"?waitsBox(true,"⚠ 全員の待ち（期限切れ・明日まで）").replace(/^/,""):""}
  ${casesSection("")}
- ${grp.map(([h,f])=>{const xs=open.filter(f);return xs.length?`<div class="section-t"><h2 style="font-size:16px${h.startsWith("期限")?";color:#c0392b":""}">${h}</h2><span class="meta">${xs.length}件</span></div><div class="log">${xs.map(s=>schedItem(s,true)).join("")}</div>`:""}).join("")}
+ ${grp.map(([h,f])=>{const xs=open.filter(f);return xs.length?`<div class="section-t"><h2 style="font-size:16px${h.startsWith("期限")?";color:#c0392b":""}">${h}</h2><span class="meta">${xs.length}件</span></div><div class="log">${moreList("g"+h,xs,s=>schedItem(s,true))}</div>`:""}).join("")}
  ${open.length||news.length?"":`<div class="empty">今やることはありません。「＋ 予定を入れる」か、記録を保存したあとのカードから入れられます。</div>`}
- ${asking.length?`<details style="margin-top:12px"><summary class="meta" style="cursor:pointer">事務にお願い中（${asking.length}件） ・ 事務が済にするとここから消えます</summary><div class="log" style="margin-top:6px">${asking.map(r=>{const o=DB.offices.find(x=>x.id===r.office)||{name:""};return `<div class="logi"><div class="meta">${esc(String(r.at||"").slice(5,10).replace("-","/"))} ・ ${esc(o.name)} ・ ${esc(r.state||"未対応")}</div>${esc(r.text)}<div class="thread">${msgsOf(r.id).map(msgHtml).join("")}</div>${replyBox(r.id,JIMU,r.office||"","事務に一言（追加のお願いなど）")}</div>`}).join("")}</div></details>`:""}
+ ${asking.length?`<details style="margin-top:12px"><summary class="meta" style="cursor:pointer">事務にお願い中（${asking.length}件） ・ 事務が済にするとここから消えます</summary><div class="log" style="margin-top:6px">${moreList("ask",asking,r=>{const o=DB.offices.find(x=>x.id===r.office)||{name:""};return `<div class="logi"><div class="meta">${esc(String(r.at||"").slice(5,10).replace("-","/"))} ・ ${esc(o.name)} ・ ${esc(r.state||"未対応")}</div>${esc(r.text)}<div class="thread">${msgsOf(r.id).map(msgHtml).join("")}</div>${replyBox(r.id,JIMU,r.office||"","事務に一言（追加のお願いなど）")}</div>`})}</div></details>`:""}
  ${(D=>D.length?`<div class="form" style="margin-top:8px;padding:8px 10px;border-left:5px solid ${D.some(r=>dmDay(r)>=7)?"#c62828":"#ef6c00"}"><b>🧪 デモが長くなっています（借りるか確かめましょう）</b>${D.sort((a,b)=>dmDay(b)-dmDay(a)).map(r=>`<div style="display:flex;gap:6px;align-items:center;padding:4px 0;border-top:1px solid var(--line)">${dmTag(r)} <b>${esc(r.cname||"")}</b> <span class="meta">${esc(r.item||"")} ・ ${esc(String(r.officeName||"").slice(0,14))}</span></div>`).join("")}<div class="meta" style="margin-top:4px">借りる・中止・購入が決まったら、事務に伝えるか台帳の「確認日」を入れると消えます。</div></div>`:"")(dmMine())}
- ${rts.length?`<details style="margin-top:8px"><summary class="meta" style="cursor:pointer">レンタル台帳の要注意（${rts.length}件） ・ 事務と確認してください</summary><div class="log" style="margin-top:6px">${rts.map(r=>`<div class="logi"><b>${esc(r.cname||"")}</b> <span class="meta">${esc(r.item||"")} ・ 納品 ${esc(String(r.deliv||"").slice(5).replace("-","/"))}</span><div>${rtWarn(rtAlerts(r))}</div></div>`).join("")}</div></details>`:""}
- ${done.length?`<details style="margin-top:8px"><summary class="meta" style="cursor:pointer">済んだ予定（直近30日・${done.length}件）</summary><div class="log" style="margin-top:6px">${done.map(s=>schedItem(s,true)).join("")}</div></details>`:""}`}
+ ${rts.length?`<details style="margin-top:8px"><summary class="meta" style="cursor:pointer">レンタル台帳の要注意（${rts.length}件） ・ 事務と確認してください</summary><div class="log" style="margin-top:6px">${moreList("rts",rts,r=>`<div class="logi"><b>${esc(r.cname||"")}</b> <span class="meta">${esc(r.item||"")} ・ 納品 ${esc(String(r.deliv||"").slice(5).replace("-","/"))}</span><div>${rtWarn(rtAlerts(r))}</div></div>`)}</div></details>`:""}
+ ${done.length?`<details style="margin-top:8px"><summary class="meta" style="cursor:pointer">済んだ予定（直近30日・${done.length}件）</summary><div class="log" style="margin-top:6px">${moreList("done",done,s=>schedItem(s,true))}</div></details>`:""}`}
 
 /* ===== 📝 日報（11/11）：その日のアプリの記録から下書きを自動で作り、ひとこと・明日の予定を足して提出。社長は全員分を見てコメント
    保存：caselog kind=日報、id="dr"+日付+"_"+メール、case="d:"+日付、text=JSON{date,email,name,auto,memo,next,at,cm:[{by,t,at}]} ===== */
@@ -4154,7 +4161,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w148";
+const APP_VER="w149";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
@@ -5079,7 +5086,7 @@ function nmSplit(){if(NM_DONE||S.loading||S.bgLoad||!USER&&MODE==="live"||!canAd
   else ops.push({table:"dist",row:{id:nid+"-"+d.office,item:nid,office:d.office,qty:nm.join(","),state:"配布済",date:d.date||"",by:d.by||""}})});
  persist(ops).then(()=>{toast("新年メモをカレンダーから分けました（"+(itYear(it)||"2027")+"年1月から）");render()}).catch(e=>{NM_DONE=false;toast("新年メモを分けられませんでした："+errText(e))})}
 function render(){const _r0=performance.now();try{return render0()}finally{const ms=performance.now()-_r0;if(ms>150)perfLog("画面",ms)}}
-function render0(){setTimeout(nmSplit,0);
+function render0(){ixTick();setTimeout(nmSplit,0);
  if(S.view!=="umap"){window.__lmAway=true;S.lmFull=false}
  if(S.view==="umap")setTimeout(()=>{try{UMAP&&UMAP.invalidateSize()}catch(e){}},80);
  try{fdStash()}catch(e){}

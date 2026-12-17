@@ -125,3 +125,10 @@
 
 ## w148 (12/17)
 - 社長だけ左下に ⏱（画面ms・通信ms・待ち本数）。api を api0 で包んで計測、render を render0 で包んで150ms超を記録
+
+## w149 (12/17)
+- 画面が遅い対策：索引 ixBy/ixL/ixId（その処理の間だけ有効。render0・applyOp・次のtickで作り直し）。msgsOf/roomMsgs（msgs.req）、cParts（caselog.case）、gcOf/tagOf（caselog.id）、recParent（caselog.rec）、recRoot（records.id）を全件探索から索引に
+- fmtAt を toLocaleTimeString から手書き＋Map覚え、today() を1分覚える（Intlが重い）
+- やること：見出しごと30件まで（moreList、S.more）。連絡・事務にお願い中・台帳の要注意・済んだ予定も
+- 計測（ダミー大量データ・PC）：訪問650→60ms、記録1010→60ms、事務723→125ms、やること2080→250ms。表示内容は変更前と同一（やることの件数制限以外）
+- ⏱ を🦴の横（メニューに重ならない位置）へ、通信の名前も表示
