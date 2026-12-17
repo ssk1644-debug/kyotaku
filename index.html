@@ -462,7 +462,9 @@ async function persist(ops){
 /* どの保存でも、上に「保存中…」→「✓ 保存しました」を出す（押したのが分かるように） */
 let SAVE_N=0,SAVE_T=null;function saveInd(st){let el=$("#saveInd");if(!el){el=document.createElement("div");el.id="saveInd";el.className="saveind";document.body.appendChild(el)}
  clearTimeout(SAVE_T);if(st==="busy"){el.textContent="保存中…";el.className="saveind on"}else if(st==="ok"){el.textContent="✓ 保存しました";el.className="saveind on ok";SAVE_T=setTimeout(()=>{el.className="saveind"},1400)}else el.className="saveind"}
-{const _p0=persist;persist=async function(ops){SAVE_N++;saveInd("busy");let ok=false;try{const r=await _p0(ops);ok=true;return r}finally{SAVE_N--;if(!SAVE_N)saveInd(ok?"ok":"")}}}
+/* 12/17 社長：保存で待たされる → 5件以下の保存は、画面を先に変えて裏で送る（送れないときは「📶 送信待ち」） */
+function sqQueue(ops){ops.forEach(o=>{{const lr=Object.assign({},o.row);delete lr._mp;delete lr._mm;applyOp(o.table,lr)}const k=o.table+":"+o.row.id,q=SQ[k]||(SQ[k]={table:o.table,row:{},seq:0,tries:0}),mp0=q.row._mp;Object.assign(q.row,o.row);if(mp0&&o.row._mp)q.row._mp=Object.assign({},mp0,o.row._mp);q.seq++;q.tries=0;q.fail=false});ops.forEach(o=>sqSend(o.table+":"+o.row.id))}
+{const _p0=persist;persist=async function(ops){if(MODE==="live"&&ops&&ops.length&&ops.length<=5&&!ops.some(o=>o.wait)){sqQueue(ops);saveInd("ok");return}SAVE_N++;saveInd("busy");let ok=false;try{const r=await _p0(ops);ok=true;return r}finally{SAVE_N--;if(!SAVE_N)saveInd(ok?"ok":"")}}}
 
 /* ===== すぐ保存（11/10 レスポンス改善 第1段階）
    押した瞬間にこの端末のデータと画面を変え、サーバーへの保存は裏で行う。
@@ -1091,7 +1093,7 @@ function lmImpOpt(p){const codes=new Set(p.rows.map(r=>r.code)),old=lmRows(),mis
 const lmNoMapCl=()=>{const have=new Set(lmRows().filter(j=>!j.gone).map(j=>codeN(j.code)));return DB.clients.filter(u=>u.code&&u.useState!=="終了"&&u.addr&&!have.has(codeN(u.code)))};
 /* 11/18 社長：地図に出ていない（位置が無い）人の一覧 */
 const lmNoPosAll=L=>(L||lmRows().filter(j=>!j.gone)).filter(j=>j.lat==null||j.lat===""||!isFinite(+j.lat));
-function lmNpBox(L){const np=lmNoPosAll(L);return `<div class="form" style="padding:8px 10px;margin:0 0 6px;border-color:#c62828"><b>📍 位置が無いので地図に出ていない人 ${np.length}人</b><div class="meta">訪問したときに「👤 詳細」→「今いる場所」で位置を入れると地図に出ます。${canImport()?"事務・社長は下の「住所から位置を出す」でもう一度試せます。":""}</div>
+function lmNpBox(L){const np=lmNoPosAll(L);return `<div class="form" style="padding:8px 10px;margin:0 0 6px;border-color:#c62828"><b>📍 位置が無いので地図に出ていない人 ${np.length}人</b>${canImport()?(n=>n?`<div style="margin:4px 0"><b>🆕 住所はあるけど、まだ地図に載っていない人 ${n}人</b>（取り込んだばかりの人）。下の「住所から位置を出す」で地図に出ます。</div>`:"")(lmNoMapCl().length):""}<div class="meta">訪問したときに「👤 詳細」→「今いる場所」で位置を入れると地図に出ます。${canImport()?"事務・社長は下の「住所から位置を出す」でもう一度試せます。":""}</div>
  ${np.slice(0,150).map(j=>{const u=lmClient(j.code);return `<div style="display:flex;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)"><span style="flex:1;min-width:0"><b>${esc(lmName(j))}</b> 様 <span class="meta">${esc(lmStaff(j)||"担当なし")} ・ ${u&&u.addr?"住所で見つからない":"住所の登録なし"}</span></span><button class="btn sm" type="button" onclick="lmDetOpen('${j.code}')">👤 詳細</button></div>`}).join("")}
  ${canImport()?`<div style="margin-top:6px"><button class="btn sm primary" type="button" onclick="lmFillGeo(this)">住所から位置を出す</button> <span class="meta" id="lm-st2"></span></div>`:""}</div>`}
 const lmNoPos=()=>lmRows().filter(j=>!j.gone&&(j.lat==null||j.lat==="")).map(j=>({j,u:lmClient(j.code)})).filter(x=>x.u&&x.u.addr);
@@ -1181,7 +1183,7 @@ function viewUmap(){const all=lmRows();const so=S.lmSo||(S.pos?"near":"staff"),f
  <div style="display:flex;gap:6px;align-items:center;margin-bottom:4px;overflow-x:auto;white-space:nowrap">${stRow}</div>
  <div style="display:flex;gap:6px;align-items:center;margin-bottom:4px;overflow-x:auto;white-space:nowrap">
   <div class="seg" style="flex:none">${[["todo","まだ"],["doc","用事"],["go","📌"],["done","済"],["all","全"]].map(([k,l])=>`<button type="button" class="${f===k&&!S.lmQ?"on":""}" style="padding:5px 6px" onclick="S.lmF='${k}';S.lmQ='';S.lmSheet=false;render()">${l} ${n(k)}</button>`).join("")}</div>
-  ${(np=>np.length?`<button class="btn sm" type="button" style="padding:5px 8px;flex:none;${S.lmNpOpen?"background:#c62828;color:#fff;border-color:#c62828":"color:#c62828;border-color:#c62828"}" onclick="S.lmNpOpen=!S.lmNpOpen;render()">📍位置なし ${np.length}</button>`:"")(lmNoPosAll(live))}
+  ${(np=>np.length?`<button class="btn sm" type="button" style="padding:5px 8px;flex:none;${S.lmNpOpen?"background:#c62828;color:#fff;border-color:#c62828":"color:#c62828;border-color:#c62828"}" onclick="S.lmNpOpen=!S.lmNpOpen;render()">📍位置なし ${np.length}</button>`:"")(lmNoPosAll(live).concat(canImport()?lmNoMapCl():[]))}
   <div class="seg" style="flex:none" title="近くを通った時の知らせ"><button type="button" class="${nearAll()?"":"on"}" style="padding:5px 8px" onclick="nearAllSet(false)">🔔自分</button><button type="button" class="${nearAll()?"on":""}" style="padding:5px 8px" onclick="nearAllSet(true)">🔔全員</button></div>
   <div class="seg" style="flex:none">${[["w","⚠"],["p","🅿"],["b","📝"]].map(([k,l])=>`<button type="button" title="${{w:"注意事項",p:"駐車場",b:"備考"}[k]}をピンに出す" class="${lmShow(k)?"on":""}" style="padding:5px 8px" onclick="lmShowT('${k}')">${l}</button>`).join("")}</div>
   <button class="btn sm" type="button" style="padding:5px 8px;flex:none" onclick="S.lmOpt=!S.lmOpt;render()">⚙</button><button class="btn sm" type="button" style="padding:5px 8px;flex:none;${S.lmAct?"background:var(--accent);color:#fff":""}" onclick="S.lmAct=!S.lmAct;render()">📊 動き</button>${lmCanSt()?`<button class="btn sm" type="button" style="padding:5px 8px;flex:none;${S.lmTr?"background:var(--accent);color:#fff":""}" onclick="S.lmTr=!S.lmTr;render()">🗑 消した人</button>`:""}
@@ -4144,7 +4146,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w145";
+const APP_VER="w146";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
