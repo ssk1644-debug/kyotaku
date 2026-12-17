@@ -2784,7 +2784,9 @@ async function kcRead(f,need){await loadXlsx();const wb=XLSX.read(await f.arrayB
  for(const n of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[n],{defval:"",raw:true});if(rows.length&&need.every(k=>k in rows[0]))return rows}
  const r0=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:"",raw:true});if(!r0.length)throw new Error(f.name+" に行がありません（見出しだけかもしれません）");throw new Error(f.name+" に「"+need.join("・")+"」の列がありません")}
 window.kcPick=async(inp,k)=>{const f=inp.files[0];inp.value="";if(!f)return;S.kcPlan=null;S.kcSt="読み込み中…";render();
- try{if(k==="bill"){S.kcBill=(await kcRead(f,["顧客コード","委託元居宅コード"])).filter(r=>kcG(r,"顧客コード"));S.kcBillName=f.name}
+ try{if(k==="bill"&&/顧客マスタ|顧客マスター/.test(f.name))k="mas";   /* 12/17 社長：①に顧客マスタを入れても読めるように */
+  if(k==="bill"){let rs;try{rs=await kcRead(f,["顧客コード","委託元居宅コード"])}catch(e1){try{rs=null;S.kcMas=(await kcRead(f,["顧客コード","市区町村名"])).filter(r=>kcG(r,"顧客コード"));S.kcMasName=f.name}catch(e2){throw e1}}
+   if(rs){S.kcBill=rs.filter(r=>kcG(r,"顧客コード"));S.kcBillName=f.name}}
   else{S.kcMas=(await kcRead(f,["顧客コード","市区町村名"])).filter(r=>kcG(r,"顧客コード"));S.kcMasName=f.name}
   S.kcSt="";kcMake()}catch(e){S.kcSt="読み込めませんでした："+(e&&e.message||errText(e))}render()};
 function kcOffice(code,name){return DB.offices.find(x=>code&&(String(x.code||"")===code||String(x.krCode||"")===code))||DB.offices.find(x=>name&&x.name===name)||(name?guessOffice(name):null)}
@@ -2803,12 +2805,23 @@ window.clCodeFind=()=>{const q=String(($("#cl-code")||{}).value||"").trim();cons
 window.clCodeUse=code=>{const r=((MASPOOL&&MASPOOL.rows)||[]).find(x=>x.code===code);if(!r)return;S.clPick=r;const v=(id,x)=>{const e=$("#"+id);if(e&&x)e.value=x};
  v("cl-code",r.code);v("cl-town",r.town);v("cl-name",r.nm);v("cl-addr",r.addr);v("cl-tel",r.tel||r.tel2);
  $("#cl-codeMsg").innerHTML=`<div class="meta" style="color:var(--accent)">✓ 顧客マスタから入れました（${esc(r.nm)}）。居宅・ケアマネ・担当は選んでください。</div>`};
+/* 12/17 社長：顧客マスタで昔の解約の人まで増えた → 対象は「中止になっていない、90日以内に納品した台帳の行」だけ */
+const KC_NEW_FROM=6100;   /* 12/17 社長：顧客コード 6100 番より前は昔の人。顧客マスタからは新しく登録しない */
+const kcNewCode=c=>(+String(c||"").replace(/\D/g,"")||0)>=KC_NEW_FROM;
+const kcActRentals=()=>(DB.rentals||[]).filter(r=>r.state!=="削除"&&!rtStop(r)&&isD(r.deliv)&&r.deliv>=addDays(today(),-90));
+function kcOldAdds(){const RA=kcActRentals(),rc=new Set(RA.map(r=>codeN(r.code)).filter(Boolean)),rn=new Set(RA.map(r=>pnorm(String(r.cname||"").replace(/様$/,""))).filter(Boolean));
+ return DB.clients.filter(u=>/^c\d/.test(String(u.id))&&u.code&&!u.billMonth&&u.useState!=="終了"&&(!kcNewCode(u.code)||(!rc.has(codeN(u.code))&&!rn.has(pnorm(String(nmBare(u.name)).replace(/^\S+\s+/,"").replace(/\s*様$/,"")))&&!rn.has(pnorm(String(u.name).replace(/^\S+\s+/,"").replace(/\s*様$/,"")))&&!rn.has(pnorm((String(u.name).replace(/\s*様$/,"").split(/[\s　]+/)[1])||""))&&!(k=>k&&k.s&&!knEnded(k))(knGet(u.code)))))}
+window.kcCleanOld=async b=>{const L=kcOldAdds();if(!L.length){toast("片付ける人はいません");return}
+ if(!await uiConfirm("顧客マスタの取り込みで増えた、請求も最近の台帳もない人が "+L.length+"人います（昔の解約の人）。\n「終了」にして、地図にも出さないようにします。よろしいですか？\n（利用者一覧の「終了した人」に残ります）"))return;b.disabled=true;
+ const ops=[];L.forEach(u=>{ops.push({table:"clients",row:{id:u.id,useState:"終了"}});const j=lmRows().find(x=>codeN(x.code)===codeN(u.code));if(j){const nj=Object.assign(lmClean(j),{gone:today(),goneBy:USER?USER.name:"デモ",goneWhy:"昔の解約",goneHide:1});ops.push({table:"caselog",row:{id:"lm"+j.code,case:"m:"+j.code,kind:"地図",text:JSON.stringify(nj),state:"",rec:"",by:myId(),byName:USER?USER.name:"デモ",at:new Date().toISOString()}})}});
+ try{for(let i=0;i<ops.length;i+=100)await persist(ops.slice(i,i+100));toast(L.length+"人を終了にしました");render()}catch(e){b.disabled=false;toast("できませんでした："+errText(e))}};
 function kcMakeMas(){masPoolSave();const M=S.kcMas||[],ops=[],now=today().slice(0,7);let add=0,upd=0;
- const rc=new Set((DB.rentals||[]).filter(r=>r.state!=="削除").map(r=>codeN(r.code)).filter(Boolean)),rn=new Set((DB.rentals||[]).filter(r=>r.state!=="削除").map(r=>pnorm(String(r.cname||"").replace(/様$/,""))).filter(Boolean));
+ const RA=kcActRentals(),rc=new Set(RA.map(r=>codeN(r.code)).filter(Boolean)),rn=new Set(RA.map(r=>pnorm(String(r.cname||"").replace(/様$/,""))).filter(Boolean));
  M.forEach(m=>{const code=kcG(m,"顧客コード");if(!code)return;const nm=kcG(m,"顧客名");const ex=DB.clients.find(u=>u.code&&codeN(u.code)===codeN(code));
   const town=townOf(kcG(m,"市区町村名")+kcG(m,"番地")),addr=[kcG(m,"都道府県名")+kcG(m,"市区町村名")+kcG(m,"番地"),kcG(m,"建物")].filter(Boolean).join(" ");
   const info={zip:kcG(m,"郵便番号"),addr,tel:kcG(m,"TEL"),tel2:kcG(m,"連絡先"),payWay:kcG(m,"請求方法区分名(レンタル)"),payOrg:kcG(m,"機関区分名(レンタル)"),note:String(m["備考"]==null?"":m["備考"]).trim()};
   if(ex){ops.push({table:"clients",row:Object.assign({id:ex.id},info)});upd++;return}
+  if(!kcNewCode(code))return;
   const k=knGet(code),isNew=rc.has(codeN(code))||rn.has(pnorm(nm))||(k&&k.s&&!knEnded(k));if(!isNew)return;
   const ex2=DB.clients.find(u=>!u.code&&pnorm(nmBare(u.name))===pnorm(nm+" 様"));
   ops.push({table:"clients",row:Object.assign({id:ex2?ex2.id:"c"+code,code,name:(town?town+" ":"")+nm+" 様",kana:kcG(m,"顧客名カナ"),town,useState:"利用中",status:"ok",recent:"",billMonth:""},info)});add++});
@@ -2878,7 +2891,7 @@ function krClBox(){if(!canImport())return "";const pl=S.kcPlan,nf=pl?Object.entr
  ${pl&&!pl.masOnly?`<div class="match" style="margin-top:6px"><b>${esc(pl.month)}</b> の請求：<b>${pl.people}人</b> ・ 新規 ${pl.add} ・ 更新 ${pl.upd}${pl.end?" ・ 終了にする "+pl.end:""}${pl.hasM?(pl.noM?" ・ 顧客マスタに無い人 "+pl.noM:""):" ・ 顧客マスタなし（住所・電話は入りません）"}</div>
  ${nf.length?`<div class="notice">居宅が見つからない ${nf.reduce((a,x)=>a+x[1],0)}人：${nf.slice(0,8).map(([n,c])=>esc(n)+" "+c+"人").join("、")}${nf.length>8?" ほか":""}（取り込みはできます。居宅の登録名をケアレンツと合わせるか、居宅に「ケアレンツの居宅コード」を入れると次回からつながります）</div>`:""}
  <div class="meta">電話・住所はAIには送りません。営業の画面では、自分が担当の人の分だけ見えます。</div>
- `:""}${pl?`<button class="btn primary" type="button" style="margin-top:6px" onclick="kcGo(this)">この内容で取り込む</button>`:""}</details>`}
+ `:""}${pl?`<button class="btn primary" type="button" style="margin-top:6px" onclick="kcGo(this)">この内容で取り込む</button>`:""}${(n=>n?`<div class="notice" style="margin-top:8px">顧客マスタの取り込みで、昔の解約の人が <b>${n}人</b> 増えています。<button class="btn sm" type="button" onclick="kcCleanOld(this)">🧹 終了にする</button></div>`:"")(kcOldAdds().length)}</details>`}
 
 /* ===== ケアレンツの「新規契約」「契約解約リスト」を取り込む（事務・毎月）
    保存：clients（既存の列だけ）＋ caselog kind=契約、id="kn"+顧客コード、case="k:"+顧客コード、
@@ -4131,7 +4144,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w143";
+const APP_VER="w145";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
