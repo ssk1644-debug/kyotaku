@@ -2757,6 +2757,7 @@ window.clMapSave=async(id,b)=>{if(!CLMK)return;const u=DB.clients.find(x=>x.id==
  catch(e){if(b)b.disabled=false;toast("保存できませんでした："+errText(e))}};
 function clForm(){const isNew=S.clOpen==="new",u=isNew?{name:"",lv:"",items:""}:clientOf(S.clOpen);if(!u)return "";const x=clRow(u),o=x.o,cms=o?DB.cms.filter(c=>c.office===o.id&&cst(c)==="在籍"):[];
  return `<div class="form" style="max-width:640px"><b>${isNew?"新規利用者を登録":"🧑 "+esc(u.name)}</b>
+  ${isNew?`<label>顧客コード・名前で探す（顧客マスタから入れる）<div style="display:flex;gap:6px"><input id="cl-code" placeholder="例：6116 ／ 山田" style="flex:1" onkeydown="if(event.key==='Enter'){event.preventDefault();clCodeFind()}"><button class="btn sm primary" type="button" onclick="clCodeFind()">探す</button></div></label><div id="cl-codeMsg"></div>`:""}
   <div class="row2"><label>町名<input id="cl-town" value="${esc(x.town)}" placeholder="例：横尾町"></label><label>氏名<input id="cl-name" value="${esc(isNew?"":x.name.replace(/ 様$/,""))}" placeholder="例：松井 太郎"></label></div>
   <label>居宅<input id="cl-off" list="clOffs" value="${esc(x.off)}" placeholder="居宅名の一部を入れて候補から選ぶ" onchange="clOffPick(this.value)"></label>${officeList("clOffs")}
   <label>担当ケアマネ<select id="cl-cm"><option value="">（未定）</option>${cms.map(c=>`<option value="${c.id}" ${u.cm===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>
@@ -2788,7 +2789,21 @@ window.kcPick=async(inp,k)=>{const f=inp.files[0];inp.value="";if(!f)return;S.kc
   S.kcSt="";kcMake()}catch(e){S.kcSt="読み込めませんでした："+(e&&e.message||errText(e))}render()};
 function kcOffice(code,name){return DB.offices.find(x=>code&&(String(x.code||"")===code||String(x.krCode||"")===code))||DB.offices.find(x=>name&&x.name===name)||(name?guessOffice(name):null)}
 /* 12/17 社長：顧客マスタだけでも、まだアプリにいない新しい人（台帳・新規契約に出ている人）を登録する */
-function kcMakeMas(){const M=S.kcMas||[],ops=[],now=today().slice(0,7);let add=0,upd=0;
+/* 12/17 社長：顧客マスタの控え（この端末に保存）。新規利用者を顧客コード・名前で入れるときに使う */
+let MASPOOL=null;cdbGet("masPool").then(v=>{if(v&&!MASPOOL)MASPOOL=v}).catch(()=>{});
+function masPoolSave(){const M=S.kcMas||[];if(!M.length)return;MASPOOL={at:new Date().toISOString(),rows:M.map(m=>({code:kcG(m,"顧客コード"),nm:kcG(m,"顧客名"),kana:kcG(m,"顧客名カナ"),town:townOf(kcG(m,"市区町村名")+kcG(m,"番地")),zip:kcG(m,"郵便番号"),addr:[kcG(m,"都道府県名")+kcG(m,"市区町村名")+kcG(m,"番地"),kcG(m,"建物")].filter(Boolean).join(" "),tel:kcG(m,"TEL"),tel2:kcG(m,"連絡先"),payWay:kcG(m,"請求方法区分名(レンタル)"),payOrg:kcG(m,"機関区分名(レンタル)")})).filter(x=>x.code)};try{cdbSet("masPool",MASPOOL)}catch(e){}}
+window.clCodeFind=()=>{const q=String(($("#cl-code")||{}).value||"").trim();const box=$("#cl-codeMsg");if(!q){if(box)box.innerHTML="";return}
+ const qn=pnorm(q),isCode=/^\d+$/.test(q.normalize("NFKC"));
+ const ex=DB.clients.find(u=>u.code&&(isCode?codeN(u.code)===codeN(q):pnorm(nmBare(u.name)).includes(qn)));
+ if(ex&&isCode){box.innerHTML=`<div class="notice">この人はもう登録されています：<b>${esc(ex.name)}</b> <button class="btn sm" type="button" onclick="S.clOpen='${ex.id}';render()">開く</button></div>`;return}
+ const rows=(MASPOOL&&MASPOOL.rows)||[];const hit=rows.filter(r=>isCode?codeN(r.code)===codeN(q):(pnorm(r.nm).includes(qn)||pnorm(r.kana).includes(qn))).filter(r=>!DB.clients.some(u=>u.code&&codeN(u.code)===codeN(r.code))).slice(0,8);
+ if(!hit.length){box.innerHTML=`<div class="notice">⚠ この${isCode?"顧客コード":"名前"}はまだ取り込まれていません。ケアレンツから顧客マスタを出して、設定 →「📥 ケアレンツから利用者を取り込む」で更新してね。${MASPOOL?"":"（この端末では、まだ顧客マスタを取り込んでいません）"}</div>`;return}
+ if(hit.length===1)return clCodeUse(hit[0].code);
+ box.innerHTML=`<div class="meta">候補：</div>`+hit.map(r=>`<button class="btn sm" type="button" style="margin:2px" onclick="clCodeUse('${esc(r.code)}')">${esc(r.town)} ${esc(r.nm)}（${esc(r.code.replace(/^0+/,""))}）</button>`).join("")};
+window.clCodeUse=code=>{const r=((MASPOOL&&MASPOOL.rows)||[]).find(x=>x.code===code);if(!r)return;S.clPick=r;const v=(id,x)=>{const e=$("#"+id);if(e&&x)e.value=x};
+ v("cl-code",r.code);v("cl-town",r.town);v("cl-name",r.nm);v("cl-addr",r.addr);v("cl-tel",r.tel||r.tel2);
+ $("#cl-codeMsg").innerHTML=`<div class="meta" style="color:var(--accent)">✓ 顧客マスタから入れました（${esc(r.nm)}）。居宅・ケアマネ・担当は選んでください。</div>`};
+function kcMakeMas(){masPoolSave();const M=S.kcMas||[],ops=[],now=today().slice(0,7);let add=0,upd=0;
  const rc=new Set((DB.rentals||[]).filter(r=>r.state!=="削除").map(r=>codeN(r.code)).filter(Boolean)),rn=new Set((DB.rentals||[]).filter(r=>r.state!=="削除").map(r=>pnorm(String(r.cname||"").replace(/様$/,""))).filter(Boolean));
  M.forEach(m=>{const code=kcG(m,"顧客コード");if(!code)return;const nm=kcG(m,"顧客名");const ex=DB.clients.find(u=>u.code&&codeN(u.code)===codeN(code));
   const town=townOf(kcG(m,"市区町村名")+kcG(m,"番地")),addr=[kcG(m,"都道府県名")+kcG(m,"市区町村名")+kcG(m,"番地"),kcG(m,"建物")].filter(Boolean).join(" ");
@@ -2799,6 +2814,7 @@ function kcMakeMas(){const M=S.kcMas||[],ops=[],now=today().slice(0,7);let add=0
   ops.push({table:"clients",row:Object.assign({id:ex2?ex2.id:"c"+code,code,name:(town?town+" ":"")+nm+" 様",kana:kcG(m,"顧客名カナ"),town,useState:"利用中",status:"ok",recent:"",billMonth:""},info)});add++});
  S.kcPlan={ops,add,upd,end:0,month:now,people:add+upd,noOff:{},noM:0,hasM:true,masOnly:true}}
 function kcMake(){const B=S.kcBill;if(!B||!B.length){if(S.kcMas&&S.kcMas.length)kcMakeMas();else S.kcPlan=null;return}
+ if(S.kcMas&&S.kcMas.length)masPoolSave();
  const M={};(S.kcMas||[]).forEach(r=>M[kcG(r,"顧客コード")]=r);
  const by={};B.forEach(r=>{const c=kcG(r,"顧客コード");(by[c]=by[c]||[]).push(r)});
  const months=B.map(r=>kcMonth(r["処理年月"])||kcMonth(r["提供年月"])).filter(Boolean).sort(),month=months[months.length-1]||today().slice(0,7);
@@ -3032,6 +3048,7 @@ window.clSave=async(id,b)=>{const town=$("#cl-town").value.trim(),nm=$("#cl-name
  const ov=$("#cl-off").value.trim(),o=DB.offices.find(x=>x.name===ov)||(ov?(officeCands(ov).length===1?officeCands(ov)[0]:null):null);if(ov&&!o){toast("居宅は候補から選んでください");return}
  const name=(town?town+" ":"")+nm+" 様",n2=snorm(name);if(!id&&DB.clients.some(u=>snorm(u.name)===n2&&(!o||clOffice(u)===o.id))){if(!await uiConfirm("同じ名前の利用者がもう登録されています。それでも登録しますか？"))return}
  const row={id:id||newId("u"),name,office:o?o.id:"",cm:$("#cl-cm").value,lv:$("#cl-lv").value,items:$("#cl-items").value.trim(),addr:$("#cl-addr").value.trim(),tel:$("#cl-tel").value.trim(),staff:$("#cl-st").value};
+ {const pk=S.clPick,cd=String(($("#cl-code")||{}).value||"").trim();if(!id&&pk&&pk.code===cd){Object.assign(row,{code:pk.code,kana:pk.kana||"",town:pk.town||"",zip:pk.zip||"",tel2:pk.tel2||"",payWay:pk.payWay||"",payOrg:pk.payOrg||"",useState:"利用中"});if(!row.id.startsWith("c"))row.id="c"+pk.code}S.clPick=null}   /* 12/17 顧客マスタから入れた人は顧客コード付きで登録 */
  if(!id){row.status="ok";row.recent="アプリで登録（"+today()+" "+(USER?USER.name:"デモ")+"）"}
  b.disabled=true;try{await persist([{table:"clients",row}]);if(!id){toast("利用者を登録しました。地図に出す場所を決めてください");S.clOpen=row.id;render();setTimeout(()=>clMapOpen(row.id),150)}else{const j=lmRows().find(x=>x.code===pcode(row));if(j&&(j.st!==row.staff||j.nm!==name.replace(/\s*様$/,"")))lmSet(j.code,{st:row.staff,stFix:1,nm:name.replace(/\s*様$/,"")},null,"保存しました");else toast("保存しました");S.clOpen=null;render()}}catch(e){b.disabled=false;toast("保存できませんでした："+errText(e))}};
 /* ===== 入退院管理（紙の「入退院管理表」と同じ項目） ===== */
@@ -4114,7 +4131,7 @@ window.benchRun=async b=>{const out=$("#benchOut");b.disabled=true;out.textConte
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* 11/18 社長：古い版のまま使うとデータが消えるので、新しい版が出たら必ず更新させる。
    10分ごと＋アプリに戻ったときに公開中の index.html を見て、APP_VER が違えば赤い帯→入力中でなければ全画面で更新を求める */
-const APP_VER="w142";
+const APP_VER="w143";
 let VER_NEW="",VER_T0=0;
 async function verCheck(){if(MODE!=="live"||location.protocol!=="https:")return;try{
  const t=await fetch(location.pathname+"?vc="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"");const m=t.match(/const APP_VER="([^"]+)"/);
